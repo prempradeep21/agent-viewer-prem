@@ -9,6 +9,7 @@
     --bg: #ffffff;
     --dim: #9a9a9a;
     --track: #dcdcdc;
+    --grid: #e5e5e5;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -16,7 +17,9 @@
     font: 13px/1.5 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
     height: 100vh; overflow: hidden;
   }
-  #mapwrap { width: 100%; height: 100%; overflow: auto; background: var(--bg); }
+  #mapwrap { position: absolute; inset: 0; overflow: hidden; background: var(--bg);
+    cursor: grab; touch-action: none; }
+  #mapwrap.grabbing { cursor: grabbing; }
   svg { display: block; }
 
   #hud {
@@ -31,21 +34,125 @@
   #status.on { background: #2fbf62; box-shadow: 0 0 6px #2fbf6288; }
 
   .trackline { stroke: var(--track); stroke-width: 3; stroke-linecap: round; fill: none; }
-  .dirlabel { font-size: 10.5px; fill: #8a8a8a; font-family: ui-monospace, Menlo, monospace; }
-  .badge-letter { font-size: 10px; font-weight: 700; fill: #fff; }
+  .badge-letter { font-size: 10px; font-weight: 700; fill: #fff; pointer-events: none; }
   .station { fill: #c4c4c4; transition: fill 0.4s; }
   .stlabel { font-size: 9.5px; fill: #bbbbbb; font-family: ui-monospace, Menlo, monospace; transition: fill 0.3s; }
   .stlabel.active { fill: #2b2b2b; font-weight: 600; }
 
+  /* folder hub + hover bubble */
+  .hub { cursor: pointer; }
+  .hub-dot { transition: opacity 0.15s; }
+  .hub-bubble-bg { filter: drop-shadow(0 2px 6px rgba(0,0,0,0.22)); }
+  .hub-bubble-text { font: 700 12px ui-monospace, Menlo, monospace; fill: #fff; pointer-events: none; }
+
   .agent { transition: opacity 0.3s; }
   .agent .sprite-g { filter: drop-shadow(0 1.5px 2px rgba(0,0,0,0.3)); }
-  .agent .bubble-bg { fill: #ffffff; stroke: #dddddd; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.12)); }
-  .agent .bubble-text { font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; fill: #444; }
-  .agent .bubble-verb { font-weight: 700; }
+  .agent-bubble { transition: opacity 0.3s; }
+  .agent-bubble .bubble-bg { fill: #ffffff; stroke: #dddddd; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.12)); }
+  .agent-bubble .bubble-text { font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; fill: #444; }
+  .agent-bubble .bubble-verb { font-weight: 700; }
+
+  /* view switcher (top-left) */
+  #viewswitch { position: fixed; top: 14px; left: 14px; z-index: 20; display: flex; gap: 2px;
+    background: rgba(255,255,255,0.93); backdrop-filter: blur(8px); border: 1px solid #ececec;
+    border-radius: 12px; padding: 4px; box-shadow: 0 6px 22px rgba(0,0,0,0.09); }
+  #viewswitch button { display: flex; align-items: center; gap: 6px; border: none; background: none;
+    padding: 5px 12px; border-radius: 9px; cursor: pointer;
+    font: 600 11.5px ui-monospace, Menlo, monospace; color: #9a9a9a; }
+  #viewswitch button:hover { background: #f4f4f4; }
+  #viewswitch button.active { background: #eef4ff; color: #2456d6; box-shadow: inset 0 0 0 1px #cfe0ff; }
+
+  /* character picker (below the view switcher) */
+  #picker { position: fixed; left: 14px; top: 60px; z-index: 20;
+    display: flex; align-items: flex-start; gap: 8px; }
+  #pickBtn, .pickOpt { width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(255,255,255,0.93); backdrop-filter: blur(8px);
+    border: 1px solid #ececec; box-shadow: 0 2px 8px rgba(0,0,0,0.09);
+    cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.12s, box-shadow 0.12s; }
+  #pickBtn:hover, .pickOpt:hover { transform: scale(1.12); box-shadow: 0 3px 12px rgba(0,0,0,0.16); }
+  .pickOpt { position: relative; }
+  .pickOpt.selected { border: 2px solid #FF6319; }
+  #pickMenu { display: none; flex-wrap: wrap; gap: 8px; max-width: 460px;
+    max-height: 74vh; overflow-y: auto;
+    background: rgba(255,255,255,0.93); border: 1px solid #ececec;
+    border-radius: 18px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    animation: pickin 0.15s ease-out; }
+  #pickMenu.open { display: flex; }
+  @keyframes pickin { from { opacity: 0; transform: translateX(-8px); } }
+  .pickOpt .nm { position: absolute; top: 48px; left: 50%; transform: translateX(-50%);
+    font: 10px ui-monospace, Menlo, monospace; color: #666;
+    background: rgba(255,255,255,0.95); padding: 1px 6px; border-radius: 8px;
+    opacity: 0; transition: opacity 0.12s; pointer-events: none; white-space: nowrap; z-index: 1; }
+  .pickOpt:hover .nm { opacity: 1; }
+
+  /* city view */
+  .road-band { fill: #e8ecf1; stroke: #c9d4e0; stroke-width: 1; }
+  .road-dash { stroke: #b9c6d6; stroke-width: 1.2; stroke-dasharray: 7 7; fill: none; }
+  .floor-face { transition: fill 0.35s; }
+  .bldg-outline { stroke: #1e3a5f; stroke-width: 1; stroke-linejoin: round; }
+  .bldg-label { font: 10px ui-monospace, Menlo, monospace; fill: #8a97a8; }
+  .callout-bg { fill: #ffffff; stroke: #1e3a5f; stroke-width: 1; }
+  .callout-text { font: 600 10.5px ui-monospace, Menlo, monospace; fill: #1e3a5f; }
+  .card-title { font: 700 11px ui-monospace, Menlo, monospace; fill: #1e3a5f; }
+  .card-line { font: 10px ui-monospace, Menlo, monospace; fill: #5a6b7d; }
+
+  /* zoom controls */
+  #zoomctl { position: fixed; right: 14px; bottom: 14px; z-index: 20; display: flex;
+    align-items: center; gap: 4px; background: rgba(255,255,255,0.9); backdrop-filter: blur(6px);
+    border: 1px solid #e6e6e6; border-radius: 12px; padding: 5px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+  #zoomctl button { width: 30px; height: 30px; border: none; border-radius: 8px; background: #f2f2f2;
+    color: #333; font-size: 16px; line-height: 1; cursor: pointer; font-family: inherit; }
+  #zoomctl button:hover { background: #e7e7e7; }
+  #zoomval { min-width: 44px; text-align: center; font: 11px ui-monospace, Menlo, monospace; color: #888; }
+
+  /* agent roster */
+  #roster { position: fixed; top: 14px; right: 14px; z-index: 20; width: 268px;
+    max-height: calc(100vh - 84px); overflow: auto; background: rgba(255,255,255,0.93);
+    backdrop-filter: blur(8px); border: 1px solid #ececec; border-radius: 14px;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.09); }
+  #roster h3 { font: 600 11px ui-monospace, Menlo, monospace; letter-spacing: 0.06em;
+    text-transform: uppercase; color: #9a9a9a; padding: 11px 14px 7px; }
+  #roster .empty { padding: 0 14px 12px; color: #c0c0c0; font-size: 11px; }
+  .rrow { display: flex; align-items: center; gap: 9px; padding: 7px 10px; margin: 0 6px 4px;
+    border-radius: 10px; cursor: pointer; transition: background 0.12s; }
+  .rrow:hover { background: #f4f4f4; }
+  .rrow.followed { background: #eef4ff; box-shadow: inset 0 0 0 1px #cfe0ff; }
+  .rrow .rav { width: 26px; height: 30px; flex: 0 0 auto; display: flex; align-items: flex-end; justify-content: center; }
+  .rrow .rmeta { min-width: 0; flex: 1; }
+  .rrow .rname { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 600;
+    color: #333; white-space: nowrap; overflow: hidden; }
+  .rrow .rlabel { overflow: hidden; text-overflow: ellipsis; }
+  .rrow .rid { flex: 0 0 auto; font: 9.5px ui-monospace, Menlo, monospace; font-weight: 400; color: #bdbdbd; }
+  .rrow .rtok { flex: 0 0 auto; align-self: flex-start; margin-top: 2px;
+    font: 10.5px ui-monospace, Menlo, monospace; color: #7a8ca0; }
+  .rrow .rstatus { display: flex; align-items: center; gap: 5px; color: #888;
+    font: 10.5px ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rrow .rstatus span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .rdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: #c4c4c4; }
+  .rdot.moving { background: #FF9F0A; box-shadow: 0 0 5px #FF9F0A66; }
+  .rdot.working { background: #2fbf62; box-shadow: 0 0 5px #2fbf6288; }
+  .rdot.idle { background: #cccccc; }
 </style>
 </head>
 <body>
   <div id="mapwrap"></div>
+  <div id="viewswitch">
+    <button id="vw-radial" title="Radial node map">◉ Nodes</button>
+    <button id="vw-city" title="Isometric city">⬢ City</button>
+  </div>
+  <div id="picker">
+    <button id="pickBtn" title="change character"></button>
+    <div id="pickMenu"></div>
+  </div>
+  <aside id="roster"><h3>Agents</h3><div id="rlist"><div class="empty">waiting for agents…</div></div></aside>
+  <div id="zoomctl">
+    <button id="zout" title="Zoom out">–</button>
+    <span id="zoomval">100%</span>
+    <button id="zin" title="Zoom in">+</button>
+    <button id="zfit" title="Fit to screen">⤢</button>
+  </div>
   <div id="hud"><span id="status"></span><span id="watchdir">connecting…</span></div>
 
 <script>
@@ -54,11 +161,49 @@ const mapwrap = document.getElementById('mapwrap');
 const statusEl = document.getElementById('status');
 
 /* ---- radial map constants ---- */
-const RING = 150;      // distance from a folder hub to a subfolder hub
-const FILE_R0 = 52;    // first station's distance from its hub
-const FILE_DS = 42;    // spacing between stations on a spur
-const SECTOR_PAD = 0.05;
-const MARGIN = 140;
+const RING = 760;         // radius added per folder depth — the bigger, the more
+                          // room each ring has, so branches fan out without overlap
+const BRANCH_EVEN = 0.2;  // 0 = purely folder-weighted fan, 1 = perfectly even fan
+const BRANCH_PAD = 0.03;  // fraction of a branch's wedge kept as a gap from neighbours
+const FILE_SLICE = 1.2;   // angular weight the file spur takes among a folder's branches
+const FILE_R0 = 30;       // gap from a hub to its first file station
+const FILE_DS = 26;       // spacing between stations on a file spur
+const MARGIN = 150;
+const GRID = 46;          // dot-grid spacing (world units)
+
+/* ---- view registry (Nodes = radial map, City = isometric buildings) ---- */
+let VIEW = localStorage.getItem('agentview.view') || 'radial';
+let lastTreeData = null;   // last /tree payload, so switching views re-renders instantly
+let roadPaths = new Map(); // city only: child dir key -> [world pts] parent-door → child-door
+const VIEWS = {
+  radial: { compute: computeLayout, render: renderRadial, highlight: highlightRadialStation },
+  city: { compute: computeCityLayout, render: renderCity, highlight: highlightCityStation },
+};
+if (!VIEWS[VIEW]) VIEW = 'radial';
+
+function initViewSwitch() {
+  const btns = { radial: document.getElementById('vw-radial'), city: document.getElementById('vw-city') };
+  const set = (v) => {
+    if (v === VIEW) return;
+    VIEW = v;
+    localStorage.setItem('agentview.view', v);
+    btns.radial.classList.toggle('active', v === 'radial');
+    btns.city.classList.toggle('active', v === 'city');
+    if (lastTreeData) { buildMap(lastTreeData); fitView(); }
+  };
+  btns.radial.onclick = () => set('radial');
+  btns.city.onclick = () => set('city');
+  btns[VIEW].classList.add('active');
+}
+
+/* ---- viewport (pan + zoom), modelled on Flowstate's canvas ---- */
+const MIN_SCALE = 0.06, MAX_SCALE = 4, FOCUS_SCALE = 1.5;
+const vp = { x: 0, y: 0, scale: 1 };
+let cW = 0, cH = 0;
+let svg = null, gridPattern = null, gridRect = null, viewportG = null, contentG = null;
+let contentBounds = null;
+let hoveredHub = null;
+let followId = null, followScaleTarget = FOCUS_SCALE;
 
 /* ---- motion constants ---- */
 const SPEED = 120;     // cruise speed, px/s
@@ -77,13 +222,19 @@ let mainId = null;
 const VERBS = {
   Edit: ['editing','edit'], MultiEdit: ['editing','edit'], NotebookEdit: ['editing','edit'],
   Write: ['writing','write'], Read: ['reading','read'], FsChange: ['changed','fs'],
+  Bash: ['running','run'], Grep: ['searching for','search'], Glob: ['scanning for','search'],
+  Task: ['delegating:','task'], WebFetch: ['fetching','web'], WebSearch: ['searching','web'],
 };
-const VERB_COLOR = { read: '#00933C', edit: '#FF6319', write: '#B933AD', fs: '#9a9a9a' };
+const VERB_COLOR = { read: '#00933C', edit: '#FF6319', write: '#B933AD', fs: '#9a9a9a',
+  run: '#2456d6', search: '#7a5cc9', task: '#d97b06', web: '#0a9396' };
+const trunc = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 
-/* ---- pixel plumber (original Mario-style sprite, 12x16) ----
-   C cap/shirt  S skin  H hair/mustache/shoes  O overalls  B buttons  W wrench  . empty */
+/* ---- characters (original pixel sprites, 12x16, feet on the bottom row) ----
+   Letters map to per-character colors; T is always the tool. */
 const PIXEL = 2.1;
-const HEAD = [
+
+/* humanoid skeleton (plumber / robot / ninja share it) */
+const H_HEAD = [
   '...CCCCCC...',
   '..CCCCCCCCC.',
   '...HHSSSS...',
@@ -92,8 +243,8 @@ const HEAD = [
   '..HHSSSSSS..',
   '...HHHHHH...',
 ];
-const SPRITE_STAND = [
-  ...HEAD,
+const H_STAND = [
+  ...H_HEAD,
   '..CCOOOOCC..',
   '.CCCOOOOCCC.',
   '.SSCOBBOCSS.',
@@ -104,8 +255,8 @@ const SPRITE_STAND = [
   '.HHH....HHH.',
   'HHHH....HHHH',
 ];
-const SPRITE_RUN1 = [
-  ...HEAD,
+const H_RUN1 = [
+  ...H_HEAD,
   '..CCOOOOCC..',
   '.CCCOOOOCCC.',
   '..SCOBBOCSS.',
@@ -116,8 +267,8 @@ const SPRITE_RUN1 = [
   'HHH......HHH',
   '............',
 ];
-const SPRITE_RUN2 = [
-  ...HEAD,
+const H_RUN2 = [
+  ...H_HEAD,
   '..CCOOOOCC..',
   '.CCCOOOOCCC.',
   '.S.COBBOC.S.',
@@ -128,8 +279,8 @@ const SPRITE_RUN2 = [
   '....HHHH....',
   '............',
 ];
-const SPRITE_RUN3 = [
-  ...HEAD,
+const H_RUN3 = [
+  ...H_HEAD,
   '..CCOOOOCC..',
   '.CCCOOOOCCC.',
   '.SSCOBBOCS..',
@@ -140,46 +291,634 @@ const SPRITE_RUN3 = [
   'HHH......HHH',
   '............',
 ];
-const SPRITE_SIT1 = [
+const H_SIT1 = [
   '............',
-  '.........W..',
-  '........WW..',
+  '.........T..',
+  '........TT..',
   '.........S..',
-  '...CCCCCC...',
-  '..CCCCCCCCC.',
-  '...HHSSSS...',
-  '..HSSSSSSS..',
-  '..HSSHSSSS..',
-  '..HHSSSSSS..',
-  '...HHHHHH...',
+  ...H_HEAD,
   '..CCOOOOCS..',
   '.CCCOOOOCC..',
   '..OOOOOOOO..',
   '..OOOOOOOOO.',
   '..HH....HHH.',
 ];
-const SPRITE_SIT2 = [
+const H_SIT2 = [
   '............',
   '............',
   '............',
   '............',
-  '...CCCCCC...',
-  '..CCCCCCCCC.',
-  '...HHSSSS...',
-  '..HSSSSSSS..',
-  '..HSSHSSSS..',
-  '..HHSSSSSS..',
-  '...HHHHHH...',
+  ...H_HEAD,
   '..CCOOOOC...',
   '.CCCOOOOCSS.',
-  '..OOOOOOOOW.',
-  '..OOOOOOOOWW',
+  '..OOOOOOOOT.',
+  '..OOOOOOOOTT',
   '..HH....HHH.',
 ];
-const RUN_CYCLE = [1, 2, 3, 2];
-const SIT_FRAMES = [4, 5];
-const BASE_COLORS = { S: '#F8C89A', H: '#5F3813', O: '#2456D6', B: '#FFD45E', W: '#9AA1AC' };
-const OUTFITS = ['#EE352E', '#00933C', '#B933AD', '#FF6319', '#0039A6'];
+const HUMANOID = { stand: H_STAND, run: [H_RUN1, H_RUN2, H_RUN3], runCycle: [1, 2, 3, 2], work: [H_SIT1, H_SIT2] };
+
+/* quadruped skeleton (dog / cat) — works by pawing at the station */
+const Q_STAND = [
+  '............','............','............','............','............','............','............',
+  '..........DD',
+  '.D......BBBB',
+  '.DD.....BKBB',
+  '..D..BBBBBBN',
+  '..BBBBBBBB..',
+  '..BWWWWBBB..',
+  '..BB....BB..',
+  '..BB....BB..',
+  '..DD....DD..',
+];
+const Q_RUN1 = [
+  ...Q_STAND.slice(0, 13),
+  '.BB......BB.',
+  'BB........BB',
+  'DD........DD',
+];
+const Q_RUN2 = [
+  ...Q_STAND.slice(0, 13),
+  '...BB..BB...',
+  '....BBBB....',
+  '....DDDD....',
+];
+const Q_SIT1 = [
+  '............','............','............','............','............',
+  '.........DD.',
+  '........BBBB',
+  '........BKBB',
+  '.D......BBBN',
+  '.DD....BBBB.',
+  '..D...BBBB..',
+  '.....BBBBB..',
+  '....BWWBBB..',
+  '....BWWBB...',
+  '....BB..BB..',
+  '....DD..DD..',
+];
+const Q_SIT2 = [
+  ...Q_SIT1.slice(0, 13),
+  '....BWWBB.B.',
+  '....BB..B...',
+  '....DD..DD..',
+];
+const QUAD = { stand: Q_STAND, run: [Q_RUN1, Q_RUN2], runCycle: [1, 2], work: [Q_SIT1, Q_SIT2] };
+
+/* dino — biped with a tail */
+const D_STAND = [
+  '............','............','............','............',
+  '.......GGGG.',
+  '.......GKGG.',
+  '.......GGGG.',
+  '.......GG...',
+  'G.....GGGG..',
+  'GG...GGGGG..',
+  '.GGGGGGGGG..',
+  '..GGGGGGGG..',
+  '...GGGGGG...',
+  '....GG.GG...',
+  '....GG.GG...',
+  '....GG..GG..',
+];
+const D_RUN1 = [
+  ...D_STAND.slice(0, 13),
+  '...GG...GG..',
+  '..GG.....GG.',
+  '.GG.......GG',
+];
+const D_RUN2 = [
+  ...D_STAND.slice(0, 13),
+  '....GGGG....',
+  '.....GGG....',
+  '....GGG.....',
+];
+const D_SIT1 = [
+  '............','............',
+  '.........TT.',
+  '..........T.',
+  ...D_STAND.slice(4, 13),
+  '...GGGGGGG..',
+  '...GG...GG..',
+  '............',
+];
+const D_SIT2 = [
+  '............','............','............','............',
+  ...D_STAND.slice(4, 12),
+  '...GGGGGG.T.',
+  '...GGGGGGGTT',
+  '...GG...GG..',
+  '............',
+];
+const DINO = { stand: D_STAND, run: [D_RUN1, D_RUN2], runCycle: [1, 2], work: [D_SIT1, D_SIT2] };
+
+/* ghost — floats, no legs */
+const G_STAND = [
+  '............','............','............','............',
+  '...GGGGGG...',
+  '..GGGGGGGG..',
+  '..GKGGGKGG..',
+  '..GGGGGGGG..',
+  '..GGGGGGGG..',
+  '..GGGGGGGG..',
+  '..GGGGGGGG..',
+  '..GGGGGGGG..',
+  '..G.GG.GG.G.',
+  '............','............','............',
+];
+const G_RUN1 = [
+  ...G_STAND.slice(0, 12),
+  '..GG.GG.GG..',
+  '............','............','............',
+];
+const G_SIT1 = [
+  '............','............',
+  '.........TT.',
+  '..........T.',
+  ...G_STAND.slice(4, 16),
+];
+const G_SIT2 = [
+  ...G_STAND.slice(0, 10),
+  '..GGGGGGGG.T',
+  '..GGGGGGGGTT',
+  '..G.GG.GG.G.',
+  '............','............','............',
+];
+const GHOST = { stand: G_STAND, run: [G_RUN1], runCycle: [0, 1], work: [G_SIT1, G_SIT2] };
+
+/* frog — squat hopper */
+const F_STAND = [
+  '............','............','............','............','............','............','............','............',
+  '..GG....GG..',
+  '..GKG..GKG..',
+  '..GGGGGGGG..',
+  '.GGGGGGGGGG.',
+  '.GGWWWWWWGG.',
+  '.GGWWWWWWGG.',
+  '.GG......GG.',
+  'GGG......GGG',
+];
+const F_RUN1 = [
+  ...F_STAND.slice(0, 14),
+  '.G........G.',
+  'GG........GG',
+];
+const F_RUN2 = [
+  ...F_STAND.slice(0, 14),
+  '..GGG..GGG..',
+  '............',
+];
+const F_SIT1 = [
+  '............','............','............','............','............','............',
+  '.........TT.',
+  '..........T.',
+  ...F_STAND.slice(8, 16),
+];
+const F_SIT2 = [
+  ...F_STAND.slice(0, 11),
+  '.GGGGGGGGGGT',
+  '.GGWWWWWWGTT',
+  '.GGWWWWWWGG.',
+  '.GG......GG.',
+  'GGG......GGG',
+];
+const FROG = { stand: F_STAND, run: [F_RUN1, F_RUN2], runCycle: [1, 2], work: [F_SIT1, F_SIT2] };
+
+/* bird — upright waddler (penguin / duck) */
+const B_STAND = [
+  '............','............','............','............',
+  '....BBBB....',
+  '...BBBBBB...',
+  '...BBBKBB...',
+  '...BBBBBOO..',
+  '..BBWWWWBB..',
+  '..BBWWWWBB..',
+  '..BBWWWWBB..',
+  '..BBWWWWBB..',
+  '..BBWWWWBB..',
+  '...BWWWWB...',
+  '...BBBBBB...',
+  '...OO..OO...',
+];
+const B_RUN1 = [...B_STAND.slice(0, 9), '.BBBWWWWBBB.', ...B_STAND.slice(10, 15), '..OO....OO..'];
+const B_RUN2 = [...B_STAND.slice(0, 9), '.BBBWWWWBBB.', ...B_STAND.slice(10, 15), '....OO..OO..'];
+const B_SIT1 = ['............','............','.........TT.','..........T.', ...B_STAND.slice(4, 15), '...OO..OO...'];
+const B_SIT2 = [...B_STAND.slice(0, 12), '..BBWWWWBBT.', '...BWWWWBTT.', ...B_STAND.slice(14)];
+const BIRD = { stand: B_STAND, run: [B_RUN1, B_RUN2], runCycle: [1, 2], work: [B_SIT1, B_SIT2] };
+
+/* bunny — tall ears, hops */
+const R_STAND = [
+  '............','............',
+  '...BB...BB..',
+  '...BP...BP..',
+  '...BB...BB..',
+  '...BBBBBB...',
+  '..BBBBBKBB..',
+  '..BBBBBBBP..',
+  '..BBBBBBBB..',
+  '.BBBWWWWBB..',
+  '.BBWWWWWWB..',
+  '.BBWWWWWWB..',
+  '..BBBBBBB...',
+  '..BB...BB...',
+  '..BB...BB...',
+  '.BBB...BBB..',
+];
+const R_RUN1 = [...R_STAND.slice(0, 13), '.BB......BB.', 'BB........BB', '............'];
+const R_RUN2 = [...R_STAND.slice(0, 13), '...BBBBB....', '..BBBBB.....', '............'];
+const R_SIT1 = ['.........TT.', '..........T.', ...R_STAND.slice(2)];
+const R_SIT2 = [...R_STAND.slice(0, 10), '.BBWWWWWWBT.', '.BBWWWWWWTT.', ...R_STAND.slice(12)];
+const BUNNY = { stand: R_STAND, run: [R_RUN1, R_RUN2], runCycle: [1, 2], work: [R_SIT1, R_SIT2] };
+
+/* crab — wide scuttler, snaps its claws at the file */
+const C_STAND = [
+  '............','............','............','............','............','............','............',
+  '..K......K..',
+  '..R......R..',
+  'RR.RRRRRR.RR',
+  'RRRRRRRRRRRR',
+  'RRRRRRRRRRRR',
+  '.RRRRRRRRRR.',
+  '..RRRRRRRR..',
+  '.R.R.RR.R.R.',
+  'R..R.RR.R..R',
+];
+const C_RUN2 = [...C_STAND.slice(0, 14), 'R..R.RR.R..R', '.R.R.RR.R.R.'];
+const C_SIT2 = [...C_STAND.slice(0, 9), 'RR.RRRRRRRRR', ...C_STAND.slice(10)];
+const CRAB = { stand: C_STAND, run: [C_RUN2], runCycle: [0, 1], work: [C_STAND, C_SIT2] };
+
+/* octopus — floats, tentacles wiggle */
+const O_STAND = [
+  '............','............','............','............',
+  '...PPPPPP...',
+  '..PPPPPPPP..',
+  '..PKPPPKPP..',
+  '..PPPPPPPP..',
+  '..PPPPPPPP..',
+  '..PPPPPPPP..',
+  '.PPPPPPPPPP.',
+  '.P.PP.PP.PP.',
+  'P.P..P..P..P',
+  '............','............','............',
+];
+const O_RUN1 = [...O_STAND.slice(0, 11), '.PP.PP.PP.P.', '.P..P..P..P.', ...O_STAND.slice(13)];
+const O_SIT1 = ['............','............','.........TT.','..........T.', ...O_STAND.slice(4)];
+const O_SIT2 = [...O_STAND.slice(0, 10), '.PPPPPPPPPPT', '.P.PP.PP.PTT', ...O_STAND.slice(12)];
+const OCTO = { stand: O_STAND, run: [O_RUN1], runCycle: [0, 1], work: [O_SIT1, O_SIT2] };
+
+const TOOL = '#9AA1AC';
+const CHARACTERS = {
+  plumber: {
+    name: 'Plumber', grids: HUMANOID,
+    colors: { C: '#EE352E', S: '#F8C89A', H: '#5F3813', O: '#2456D6', B: '#FFD45E', T: TOOL },
+    variants: [{}, { C: '#00933C' }, { C: '#B933AD' }, { C: '#FF6319' }, { C: '#0039A6' }],
+    gray: { C: '#808183' },
+  },
+  dog: {
+    name: 'Dog', grids: QUAD,
+    colors: { B: '#C68642', D: '#8B5A2B', W: '#F2E5CF', K: '#2B2B2B', N: '#332A22', T: TOOL },
+    variants: [{}, { B: '#8E97A6', D: '#5F6673' }, { B: '#3E3A36', D: '#26231F', W: '#C9C2B8' }, { B: '#EBD8A7', D: '#C0A96B' }],
+    gray: { B: '#A7A9AC', D: '#7E8083' },
+  },
+  cat: {
+    name: 'Cat', grids: QUAD,
+    colors: { B: '#E8935A', D: '#C06A2E', W: '#FFF1DE', K: '#2B2B2B', N: '#D97878', T: TOOL },
+    variants: [{}, { B: '#9AA5B1', D: '#6E7987' }, { B: '#3A3F4A', D: '#23262E', W: '#8E97A6' }, { B: '#F0E3C8', D: '#CDB88E' }],
+    gray: { B: '#A7A9AC', D: '#7E8083' },
+  },
+  robot: {
+    name: 'Robot', grids: HUMANOID,
+    colors: { C: '#5B6C8F', S: '#C3CEE0', H: '#2E3A4E', O: '#7E8CA8', B: '#FFD45E', T: TOOL },
+    variants: [{}, { C: '#8F5B6C' }, { C: '#5B8F6C' }, { C: '#8F7A5B' }],
+    gray: { C: '#808183', O: '#9A9EA6' },
+  },
+  ninja: {
+    name: 'Ninja', grids: HUMANOID,
+    colors: { C: '#23262E', S: '#F8C89A', H: '#14161C', O: '#3A3F4D', B: '#E33A3A', T: '#B7BDC9' },
+    variants: [{}, { B: '#3AA0E3' }, { B: '#3AE38A' }, { B: '#E3D53A' }],
+    gray: { C: '#6E7178', O: '#8B8E95' },
+  },
+  dino: {
+    name: 'Dino', grids: DINO,
+    colors: { G: '#58B368', K: '#233238', T: TOOL },
+    variants: [{}, { G: '#B368A2' }, { G: '#5B8FD6' }, { G: '#D6A25B' }],
+    gray: { G: '#9AA0A6' },
+  },
+  ghost: {
+    name: 'Ghost', grids: GHOST,
+    colors: { G: '#BCC9E6', K: '#3A4668', T: TOOL },
+    variants: [{}, { G: '#E6BCCB' }, { G: '#BCE6D2' }, { G: '#E6DCBC' }],
+    gray: { G: '#C9CCD2' },
+  },
+  frog: {
+    name: 'Frog', grids: FROG,
+    colors: { G: '#4FAE5C', W: '#DFF2D8', K: '#233238', T: TOOL },
+    variants: [{}, { G: '#AE8F4F', W: '#F2E8D8' }, { G: '#4F8FAE', W: '#D8E8F2' }, { G: '#AE4F6E', W: '#F2D8E0' }],
+    gray: { G: '#9AA0A6' },
+  },
+  /* fun animals */
+  fox: {
+    name: 'Fox', grids: QUAD,
+    colors: { B: '#E87A3E', D: '#B34F1B', W: '#FFF3E8', K: '#2B2B2B', N: '#332A22', T: TOOL },
+    variants: [{}, { B: '#C9CCD2', D: '#8E97A6' }, { B: '#8E5FA8', D: '#63417A' }],
+    gray: { B: '#A7A9AC', D: '#7E8083' },
+  },
+  pig: {
+    name: 'Pig', grids: QUAD,
+    colors: { B: '#F2A8B8', D: '#D87F95', W: '#FCE0E6', K: '#2B2B2B', N: '#C96A80', T: TOOL },
+    variants: [{}, { B: '#E8C8A8', D: '#C9A176' }, { B: '#B8B2AD', D: '#8E8883' }],
+    gray: { B: '#B8B2AD', D: '#8E8883' },
+  },
+  panda: {
+    name: 'Panda', grids: QUAD,
+    colors: { B: '#F5F5F5', D: '#26262B', W: '#FFFFFF', K: '#26262B', N: '#26262B', T: TOOL },
+    variants: [{}, { B: '#E8D5B8', D: '#6E4A2B' }, { B: '#D5E8F5', D: '#2B4A6E' }],
+    gray: { B: '#D9D9D9', D: '#7E8083' },
+  },
+  bear: {
+    name: 'Bear', grids: QUAD,
+    colors: { B: '#8B6142', D: '#5F3F28', W: '#C9A886', K: '#2B2B2B', N: '#332A22', T: TOOL },
+    variants: [{}, { B: '#F5F5F5', D: '#C9CCD2', W: '#FFFFFF' }, { B: '#3E3A36', D: '#26231F', W: '#8B7C6A' }],
+    gray: { B: '#A7A9AC', D: '#7E8083' },
+  },
+  penguin: {
+    name: 'Penguin', grids: BIRD,
+    colors: { B: '#2E3440', W: '#F5F7FA', O: '#F2A33C', K: '#E8E8E8', T: TOOL },
+    variants: [{}, { B: '#3E5C76' }, { B: '#5C3E76' }],
+    gray: { B: '#7E8083', W: '#D9D9D9' },
+  },
+  duck: {
+    name: 'Duck', grids: BIRD,
+    colors: { B: '#F2D14B', W: '#FBF0C4', O: '#F28C28', K: '#2B2B2B', T: TOOL },
+    variants: [{}, { B: '#F5F5F5', W: '#FFFFFF' }, { B: '#5FA8D1', W: '#CBE6F5' }],
+    gray: { B: '#C9CCD2', W: '#E8E8E8' },
+  },
+  bunny: {
+    name: 'Bunny', grids: BUNNY,
+    colors: { B: '#EDEDF2', P: '#F2A8C0', W: '#FFFFFF', K: '#2B2B2B', T: TOOL },
+    variants: [{}, { B: '#C9B8A8', W: '#EDE4DA' }, { B: '#B8B8C9', W: '#E4E4ED' }],
+    gray: { B: '#C9CCD2', W: '#E8E8E8' },
+  },
+  crab: {
+    name: 'Crab', grids: CRAB,
+    colors: { R: '#E04B3A', K: '#2B2B2B', T: TOOL },
+    variants: [{}, { R: '#3A8FE0' }, { R: '#E0A23A' }],
+    gray: { R: '#A7A9AC' },
+  },
+  octopus: {
+    name: 'Octopus', grids: OCTO,
+    colors: { P: '#9B5FB8', K: '#33203E', T: TOOL },
+    variants: [{}, { P: '#E06A9B' }, { P: '#5FB89B' }],
+    gray: { P: '#A7A9AC' },
+  },
+  /* classic cartoon archetypes */
+  hero: {
+    name: 'Hero', grids: HUMANOID,
+    colors: { C: '#1F4FD1', S: '#F8C89A', H: '#16307A', O: '#D12F2F', B: '#FFD45E', T: TOOL },
+    variants: [{}, { C: '#2FA84F', O: '#333333' }, { C: '#8E24AA', O: '#F2B705' }],
+    gray: { C: '#808183', O: '#9A9EA6' },
+  },
+  wizard: {
+    name: 'Wizard', grids: HUMANOID,
+    colors: { C: '#6B3FA0', S: '#F8C89A', H: '#CFCFD6', O: '#4B2E73', B: '#FFD45E', T: '#C9A15F' },
+    variants: [{}, { C: '#2E5E73', O: '#1F4250' }, { C: '#A03F3F', O: '#732E2E' }],
+    gray: { C: '#808183', O: '#9A9EA6' },
+  },
+  pirate: {
+    name: 'Pirate', grids: HUMANOID,
+    colors: { C: '#B02E2E', S: '#F8C89A', H: '#3A2A1A', O: '#33383F', B: '#FFD45E', T: '#B7BDC9' },
+    variants: [{}, { C: '#23262E' }, { C: '#2E6EB0' }],
+    gray: { C: '#808183' },
+  },
+  astro: {
+    name: 'Astronaut', grids: HUMANOID,
+    colors: { C: '#E8ECF2', S: '#7FB8D6', H: '#B8C0CC', O: '#DDE2EA', B: '#E33A3A', T: TOOL },
+    variants: [{}, { B: '#3AA0E3' }, { B: '#F2A33C' }],
+    gray: { C: '#C9CCD2', O: '#B8BDC6' },
+  },
+  zombie: {
+    name: 'Zombie', grids: HUMANOID,
+    colors: { C: '#5F7550', S: '#9BC08A', H: '#44573B', O: '#6E6455', B: '#8A8073', T: TOOL },
+    variants: [{}, { S: '#C0BA8A', C: '#75705F' }, { S: '#8AA8C0', C: '#506075' }],
+    gray: { C: '#808183', S: '#B0B4BA' },
+  },
+  dragon: {
+    name: 'Dragon', grids: DINO,
+    colors: { G: '#D14A4A', K: '#2B1B1B', T: TOOL },
+    variants: [{}, { G: '#4A6ED1' }, { G: '#D1A24A' }],
+    gray: { G: '#9AA0A6' },
+  },
+  slime: {
+    name: 'Slime', grids: GHOST,
+    colors: { G: '#7ED17E', K: '#2E5B2E', T: TOOL },
+    variants: [{}, { G: '#7EB8D1', K: '#2E4A5B' }, { G: '#D17EC4', K: '#5B2E52' }],
+    gray: { G: '#B0B4BA', K: '#5F6673' },
+  },
+};
+
+/* ---- extended roster: skeletons × palettes ----
+   caped humanoid: P = cape (trails behind), E = ears/horns; unmapped letters simply don't draw */
+const caped = rows => rows.map((r, i) =>
+  r === '...CCCCCC...' ? '..ECCCCCCE..'
+  : (i >= 7 && i <= 12 && r[0] === '.') ? 'P' + r.slice(1) : r);
+const CAPE = {
+  stand: caped(H_STAND), run: [caped(H_RUN1), caped(H_RUN2), caped(H_RUN3)],
+  runCycle: [1, 2, 3, 2], work: [caped(H_SIT1), caped(H_SIT2)],
+};
+
+/* auto color variants: hue-rotate everything except skin/tool/eyes/whites */
+function hexHsl(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = (mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+  }
+  return [h, s, l];
+}
+function hslHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const f = n => {
+    const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    return Math.round((l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, '0');
+  };
+  return '#' + f(0) + f(8) + f(4);
+}
+const KEEP_HUE = new Set(['S', 'T', 'K', 'W']);
+const shiftAll = (c, deg) => Object.fromEntries(Object.entries(c).map(([k, v]) => {
+  if (KEEP_HUE.has(k)) return [k, v];
+  const [h, s, l] = hexHsl(v); return [k, hslHex(h + deg, s, l)];
+}));
+const desatAll = c => Object.fromEntries(Object.entries(c).map(([k, v]) => {
+  const [h, s, l] = hexHsl(v); return [k, hslHex(h, s * 0.12, l)];
+}));
+
+const SKIN = '#F8C89A';
+const EXTRA = [
+  /* movie-style heroes & icons (original archetype designs) */
+  ['spiderhero', 'Spider Hero', HUMANOID, { C: '#C8102E', S: '#C8102E', H: '#7A0A1D', O: '#1F3BA6', B: '#26262B' }],
+  ['bathero', 'Bat Hero', CAPE, { C: '#33383F', S: SKIN, H: '#26262B', O: '#5A5F6B', B: '#F2C21F', P: '#26262B', E: '#26262B' }],
+  ['superguy', 'Super Guy', CAPE, { C: '#1F4FD1', S: SKIN, H: '#26262B', O: '#1F4FD1', B: '#C8102E', P: '#C8102E' }],
+  ['maskedmerc', 'Masked Merc', HUMANOID, { C: '#B02E2E', S: '#B02E2E', H: '#26262B', O: '#26262B', B: '#B7BDC9' }],
+  ['wolfclaws', 'Wolf Claws', HUMANOID, { C: '#F2C21F', S: SKIN, H: '#26262B', O: '#1F3BA6', B: '#F2C21F' }],
+  ['captainshield', 'Captain Shield', HUMANOID, { C: '#1F4FD1', S: SKIN, H: '#26262B', O: '#1F4FD1', B: '#C8102E' }],
+  ['ironsuit', 'Iron Suit', HUMANOID, { C: '#B02E2E', S: '#F2C21F', H: '#7A1D1D', O: '#B02E2E', B: '#F2C21F' }],
+  ['nightpanther', 'Night Panther', HUMANOID, { C: '#26262B', S: '#26262B', H: '#111318', O: '#26262B', B: '#B7BDC9' }],
+  ['seaking', 'Sea King', HUMANOID, { C: '#D6A25B', S: SKIN, H: '#8B6142', O: '#2E7550', B: '#F2C21F' }],
+  ['speedster', 'Speedster', HUMANOID, { C: '#C8102E', S: SKIN, H: '#7A0A1D', O: '#C8102E', B: '#F2C21F' }],
+  ['arrow', 'Arrow', HUMANOID, { C: '#2E7550', S: SKIN, H: '#3A2A1A', O: '#2E7550', B: '#26262B' }],
+  ['crimsonwitch', 'Crimson Witch', HUMANOID, { C: '#8E2438', S: SKIN, H: '#5A3A2A', O: '#8E2438', B: '#F2C21F' }],
+  ['sorcerer', 'Sorcerer', HUMANOID, { C: '#2E4A73', S: SKIN, H: '#3A3F4D', O: '#2E4A73', B: '#B02E2E' }],
+  ['hawkguy', 'Hawk Guy', HUMANOID, { C: '#5A5F6B', S: SKIN, H: '#8B6142', O: '#5A5F6B', B: '#B933AD' }],
+  ['widow', 'Widow', HUMANOID, { C: '#26262B', S: SKIN, H: '#B02E2E', O: '#26262B', B: '#F2C21F' }],
+  ['starcaptain', 'Star Captain', HUMANOID, { C: '#8E2438', S: SKIN, H: '#8B6142', O: '#3A3F4D', B: '#F2C21F' }],
+  ['thundergod', 'Thunder God', CAPE, { C: '#B7BDC9', S: SKIN, H: '#F2E5A0', O: '#3A3F4D', B: '#B7BDC9', P: '#B02E2E' }],
+  ['darklord', 'Dark Lord', CAPE, { C: '#111318', S: '#111318', H: '#0A0B0E', O: '#26262B', B: '#B02E2E', P: '#111318' }],
+  ['spaceknight', 'Space Knight', HUMANOID, { C: '#C9BFA8', S: SKIN, H: '#8B6142', O: '#C9BFA8', B: '#7ED17E' }],
+  ['hacker', 'Hacker', HUMANOID, { C: '#26262B', S: SKIN, H: '#111318', O: '#26262B', B: '#2FA84F' }],
+  ['secretagent', 'Secret Agent', HUMANOID, { C: '#26262B', S: SKIN, H: '#3A2A1A', O: '#33383F', B: '#B7BDC9' }],
+  ['adventurer', 'Adventurer', HUMANOID, { C: '#8B6142', S: SKIN, H: '#5F3F28', O: '#C9A886', B: '#3A2A1A' }],
+  ['cowboy', 'Cowboy', HUMANOID, { C: '#B08968', S: SKIN, H: '#5F3F28', O: '#3A5FA8', B: '#D6A25B' }],
+  ['boxer', 'Boxer', HUMANOID, { C: SKIN, S: SKIN, H: '#3A2A1A', O: '#B02E2E', B: '#F2C21F' }],
+  ['jetpilot', 'Jet Pilot', HUMANOID, { C: '#5F6B50', S: SKIN, H: '#3A2A1A', O: '#5F6B50', B: '#B7BDC9' }],
+  ['jester', 'Jester', HUMANOID, { C: '#2E7550', S: '#E8D5E0', H: '#2E7550', O: '#6B3FA0', B: '#B02E2E' }],
+  ['tramp', 'Tramp', HUMANOID, { C: '#26262B', S: SKIN, H: '#26262B', O: '#33383F', B: '#26262B' }],
+  ['boywizard', 'Boy Wizard', HUMANOID, { C: '#3A3F4D', S: SKIN, H: '#26262B', O: '#8E2438', B: '#F2C21F' }],
+  ['halfling', 'Halfling', HUMANOID, { C: '#5F7550', S: SKIN, H: '#8B6142', O: '#5F7550', B: '#D6A25B' }],
+  ['greywizard', 'Grey Wizard', HUMANOID, { C: '#8B929E', S: SKIN, H: '#CFCFD6', O: '#6E7580', B: '#C9A15F' }],
+  ['elfarcher', 'Elf Archer', HUMANOID, { C: '#5F7550', S: SKIN, H: '#F2E5A0', O: '#5F7550', B: '#B7BDC9' }],
+  ['vampire', 'Vampire', CAPE, { C: '#26262B', S: '#E8E2E8', H: '#111318', O: '#26262B', B: '#B02E2E', P: '#8E2438' }],
+  ['witch', 'Witch', CAPE, { C: '#26262B', S: '#9BC08A', H: '#111318', O: '#26262B', B: '#6B3FA0', P: '#26262B' }],
+  ['phantom', 'Phantom', CAPE, { C: '#E8ECF2', S: SKIN, H: '#26262B', O: '#26262B', B: '#B7BDC9', P: '#26262B' }],
+  ['king', 'King', CAPE, { C: '#F2C21F', S: SKIN, H: '#8B6142', O: '#8E2438', B: '#F2C21F', P: '#8E2438' }],
+  ['queen', 'Queen', CAPE, { C: '#F2C21F', S: SKIN, H: '#5A3A2A', O: '#6B3FA0', B: '#F2C21F', P: '#6B3FA0' }],
+  ['reaper', 'Reaper', CAPE, { C: '#26262B', S: '#B7BDC9', H: '#111318', O: '#26262B', B: '#B7BDC9', P: '#26262B' }],
+  ['devil', 'Devil', CAPE, { C: '#B02E2E', S: '#E05252', H: '#7A0A1D', O: '#B02E2E', B: '#26262B', P: '#7A0A1D', E: '#C8102E' }],
+  ['frankie', 'Frankie', HUMANOID, { C: '#26262B', S: '#9BC08A', H: '#26262B', O: '#33383F', B: '#8A8073' }],
+  ['mummy', 'Mummy', HUMANOID, { C: '#E8E2D0', S: '#D9D2BC', H: '#B8B09A', O: '#E8E2D0', B: '#B8B09A' }],
+  ['santa', 'Santa', HUMANOID, { C: '#C8102E', S: SKIN, H: '#FFFFFF', O: '#C8102E', B: '#F2C21F' }],
+  ['samurai', 'Samurai', HUMANOID, { C: '#B02E2E', S: SKIN, H: '#26262B', O: '#33383F', B: '#F2C21F' }],
+  ['viking', 'Viking', HUMANOID, { C: '#8B6142', S: SKIN, H: '#D6A25B', O: '#5A5F6B', B: '#B7BDC9' }],
+  ['knight', 'Knight', HUMANOID, { C: '#B7BDC9', S: '#B7BDC9', H: '#8B929E', O: '#B7BDC9', B: '#C8102E' }],
+  ['outlaw', 'Outlaw', HUMANOID, { C: '#2E7550', S: SKIN, H: '#8B6142', O: '#2E7550', B: '#8B6142' }],
+  ['chef', 'Chef', HUMANOID, { C: '#FFFFFF', S: SKIN, H: '#3A2A1A', O: '#FFFFFF', B: '#B02E2E' }],
+  ['doctor', 'Doctor', HUMANOID, { C: '#2E9E8E', S: SKIN, H: '#3A2A1A', O: '#E8ECF2', B: '#2E9E8E' }],
+  ['scientist', 'Scientist', HUMANOID, { C: '#E8ECF2', S: SKIN, H: '#8B929E', O: '#E8ECF2', B: '#3AA0E3' }],
+  ['firefighter', 'Firefighter', HUMANOID, { C: '#B02E2E', S: SKIN, H: '#26262B', O: '#F2C21F', B: '#B7BDC9' }],
+  ['cop', 'Cop', HUMANOID, { C: '#1F3BA6', S: SKIN, H: '#26262B', O: '#26262B', B: '#F2C21F' }],
+  ['builder', 'Builder', HUMANOID, { C: '#F2C21F', S: SKIN, H: '#3A2A1A', O: '#F28C28', B: '#B7BDC9' }],
+  ['sailor', 'Sailor', HUMANOID, { C: '#FFFFFF', S: SKIN, H: '#3A2A1A', O: '#1F3BA6', B: '#F2C21F' }],
+  ['rocker', 'Rocker', HUMANOID, { C: '#26262B', S: SKIN, H: '#6B3FA0', O: '#26262B', B: '#B7BDC9' }],
+  ['martian', 'Martian', HUMANOID, { C: '#7ED17E', S: '#9BE07E', H: '#2E5B2E', O: '#5A5F6B', B: '#B7BDC9' }],
+  ['skeleton', 'Skeleton', HUMANOID, { C: '#F5F5F5', S: '#F5F5F5', H: '#D9D9D9', O: '#F5F5F5', B: '#26262B' }],
+  ['mime', 'Mime', HUMANOID, { C: '#26262B', S: '#E8E2E8', H: '#26262B', O: '#26262B', B: '#FFFFFF' }],
+  /* fun animals */
+  ['wolf', 'Wolf', QUAD, { B: '#8E97A6', D: '#5F6673', W: '#E4E8ED', K: '#2B2B2B', N: '#26262B' }],
+  ['tiger', 'Tiger', QUAD, { B: '#E8935A', D: '#3A2A1A', W: '#FCE9D9', K: '#2B2B2B', N: '#26262B' }],
+  ['lion', 'Lion', QUAD, { B: '#D6A25B', D: '#8B6142', W: '#EDDBB8', K: '#2B2B2B', N: '#332A22' }],
+  ['raccoon', 'Raccoon', QUAD, { B: '#9AA5B1', D: '#26262B', W: '#E4E8ED', K: '#2B2B2B', N: '#26262B' }],
+  ['redpanda', 'Red Panda', QUAD, { B: '#C96A3A', D: '#4A2E1F', W: '#F2DFC4', K: '#2B2B2B', N: '#26262B' }],
+  ['sheep', 'Sheep', QUAD, { B: '#F0EBE0', D: '#3A3A45', W: '#FFFFFF', K: '#2B2B2B', N: '#3A3A45' }],
+  ['cow', 'Cow', QUAD, { B: '#F5F5F5', D: '#26262B', W: '#FFFFFF', K: '#2B2B2B', N: '#F2A8B8' }],
+  ['horse', 'Horse', QUAD, { B: '#8B6142', D: '#3A2A1A', W: '#C9A886', K: '#2B2B2B', N: '#332A22' }],
+  ['deer', 'Deer', QUAD, { B: '#C9A176', D: '#8B6D4A', W: '#F2E5CF', K: '#2B2B2B', N: '#332A22' }],
+  ['goat', 'Goat', QUAD, { B: '#D9D2C4', D: '#8E8574', W: '#F5F1E8', K: '#2B2B2B', N: '#332A22' }],
+  ['mouse', 'Mouse', QUAD, { B: '#B8B2BD', D: '#8E88A0', W: '#E8E4ED', K: '#2B2B2B', N: '#F2A8B8' }],
+  ['hamster', 'Hamster', QUAD, { B: '#E8C89A', D: '#C9A176', W: '#FCF0DC', K: '#2B2B2B', N: '#C96A80' }],
+  ['squirrel', 'Squirrel', QUAD, { B: '#B3592E', D: '#7A3A1B', W: '#F2DFC4', K: '#2B2B2B', N: '#332A22' }],
+  ['hedgehog', 'Hedgehog', QUAD, { B: '#A88B6D', D: '#5F4A35', W: '#E8D5B8', K: '#2B2B2B', N: '#332A22' }],
+  ['skunk', 'Skunk', QUAD, { B: '#26262B', D: '#F5F5F5', W: '#F5F5F5', K: '#2B2B2B', N: '#111318' }],
+  ['leopard', 'Leopard', QUAD, { B: '#E8C05A', D: '#8B6142', W: '#F7E8C4', K: '#2B2B2B', N: '#332A22' }],
+  ['polarbear', 'Polar Bear', QUAD, { B: '#F5F7FA', D: '#D9DEE8', W: '#FFFFFF', K: '#2B2B2B', N: '#26262B' }],
+  ['koala', 'Koala', QUAD, { B: '#9AA5B1', D: '#6E7987', W: '#E4E8ED', K: '#2B2B2B', N: '#26262B' }],
+  ['badger', 'Badger', QUAD, { B: '#6E7987', D: '#26262B', W: '#E4E8ED', K: '#2B2B2B', N: '#111318' }],
+  ['owl', 'Owl', BIRD, { B: '#8B6D4A', W: '#D9C9A8', O: '#F2C21F', K: '#2B2B2B' }],
+  ['toucan', 'Toucan', BIRD, { B: '#26262B', W: '#F2E5A0', O: '#F28C28', K: '#E8E8E8' }],
+  ['flamingo', 'Flamingo', BIRD, { B: '#F2A8B8', W: '#FCE0E6', O: '#26262B', K: '#2B2B2B' }],
+  ['crow', 'Crow', BIRD, { B: '#26262B', W: '#3A3F4D', O: '#4A4F58', K: '#E8E8E8' }],
+  ['robin', 'Robin', BIRD, { B: '#8B6D4A', W: '#E07E4B', O: '#F2C21F', K: '#2B2B2B' }],
+  ['bluejay', 'Blue Jay', BIRD, { B: '#4B8FD6', W: '#E8F0FA', O: '#26262B', K: '#2B2B2B' }],
+  ['seagull', 'Seagull', BIRD, { B: '#E8ECF2', W: '#FFFFFF', O: '#F2A33C', K: '#2B2B2B' }],
+  ['chick', 'Chick', BIRD, { B: '#F2E05A', W: '#FBF0C4', O: '#F28C28', K: '#2B2B2B' }],
+  ['parrot', 'Parrot', BIRD, { B: '#2FA84F', W: '#F2C21F', O: '#E04B3A', K: '#2B2B2B' }],
+  ['puffin', 'Puffin', BIRD, { B: '#26262B', W: '#F5F7FA', O: '#F28C28', K: '#E8E8E8' }],
+  ['trex', 'T-Rex', DINO, { G: '#7A9E52', K: '#233238' }],
+  ['raptor', 'Raptor', DINO, { G: '#4B8FA8', K: '#233238' }],
+  ['croc', 'Croc', DINO, { G: '#5F8A46', K: '#233238' }],
+  ['gecko', 'Gecko', DINO, { G: '#7ED17E', K: '#233238' }],
+  ['chameleon', 'Chameleon', DINO, { G: '#D1A24A', K: '#233238' }],
+  ['toad', 'Toad', FROG, { G: '#8B6142', W: '#D9C9A8', K: '#233238' }],
+  ['axolotl', 'Axolotl', FROG, { G: '#F2A8B8', W: '#FCE0E6', K: '#8E4A5B' }],
+  ['hare', 'Hare', BUNNY, { B: '#C9B8A8', P: '#E8C0CC', W: '#EDE4DA', K: '#2B2B2B' }],
+  ['lobster', 'Lobster', CRAB, { R: '#B02E2E', K: '#2B2B2B' }],
+  ['beetle', 'Beetle', CRAB, { R: '#3A3F4D', K: '#111318' }],
+  ['squid', 'Squid', OCTO, { P: '#E06A9B', K: '#5B2440' }],
+  ['jellyfish', 'Jellyfish', OCTO, { P: '#A8D8F0', K: '#5B7A8E' }],
+  ['spirit', 'Spirit', GHOST, { G: '#E6E9F2', K: '#8B93A6' }],
+  ['ember', 'Ember', GHOST, { G: '#E07E4B', K: '#5B2E1B' }],
+  ['bubble', 'Bubble', GHOST, { G: '#A8D8F0', K: '#3A5B73' }],
+  ['shadow', 'Shadow', GHOST, { G: '#3A3F4D', K: '#0F1114' }],
+];
+for (const [key, name, grids, colors] of EXTRA) {
+  const c = { T: TOOL, ...colors };
+  CHARACTERS[key] = {
+    name, grids, colors: c,
+    variants: [{}, shiftAll(c, 140), shiftAll(c, 250)],
+    gray: desatAll(c),
+  };
+}
+
+/* ---- headgear: distinctive silhouettes per character ----
+   rows use the character's own palette letters; drop = rows merged onto the head */
+const HAT_COWBOY  = { rows: ['....CCCC....', '....CCCC....', '.CCCCCCCCCC.'], drop: 1 };
+const HAT_POINTY  = { rows: ['......CC....', '.....CCC....', '....CCCC....', '.CCCCCCCCCC.'], drop: 1 };
+const HAT_CROWN   = { rows: ['...B.BB.B...', '...BBBBBB...'], drop: 0 };
+const HAT_TOPHAT  = { rows: ['....CCCC....', '....CCCC....', '..CCCCCCCC..'], drop: 1 };
+const HAT_FEDORA  = { rows: ['....CCCC....', '..CCCCCCCC..'], drop: 1 };
+const HAT_CHEF    = { rows: ['...CCCCCC...', '...CCCCCC...', '...CCCCCC...'], drop: 1 };
+const HAT_HORNS   = { rows: ['.B........B.', '.BCCCCCCCCB.'], drop: 1 };
+const HAT_SANTA   = { rows: ['....CCCCWW..'], drop: 0 };
+const HAT_POLICE  = { rows: ['...CCCCCC...', '..CCBCCCCC..'], drop: 1 };
+const HAT_PLUME   = { rows: ['.....BB.....', '.....BB.....'], drop: 0 };
+const HAT_CREST   = { rows: ['..B......B..', '...B....B...'], drop: 0 };
+const HAT_TRICORN = { rows: ['.HH......HH.', '..HHHHHHHH..'], drop: 1 };
+const HAT_ANTENNA = { rows: ['......B.....', '......C.....'], drop: 0 };
+const HAT_BERET   = { rows: ['..CCCCCCC...'], drop: 1 };
+const HAT_SAILOR  = { rows: ['...CCCCCC...', '..HHHHHHHH..'], drop: 2 };
+const HAT_JESTER  = { rows: ['..B..BB..B..', '..CCCCCCCC..'], drop: 1 };
+const HAT_ASSIGN = {
+  cowboy: HAT_COWBOY, outlaw: HAT_FEDORA, adventurer: HAT_FEDORA, secretagent: HAT_FEDORA,
+  tramp: HAT_TOPHAT, wizard: HAT_POINTY, greywizard: HAT_POINTY, witch: HAT_POINTY,
+  king: HAT_CROWN, queen: HAT_CROWN, chef: HAT_CHEF, builder: HAT_FEDORA,
+  firefighter: HAT_FEDORA, cop: HAT_POLICE, viking: HAT_HORNS, santa: HAT_SANTA,
+  pirate: HAT_TRICORN, knight: HAT_PLUME, samurai: HAT_CREST, robot: HAT_ANTENNA,
+  mime: HAT_BERET, sailor: HAT_SAILOR, jester: HAT_JESTER,
+};
+for (const [key, hat] of Object.entries(HAT_ASSIGN)) if (CHARACTERS[key]) CHARACTERS[key].hat = hat;
+CHARACTERS.santa.colors.W = '#FFFFFF';   // pom on the santa hat
+
+let charKey = localStorage.getItem('agentview-char');
+if (!CHARACTERS[charKey]) charKey = 'plumber';
+
+/* Composite a hat onto a frame: the hat's bottom `drop` rows merge onto the
+   head's top rows, the rest stack above (frame grows upward, feet stay put). */
+function decorate(rows, hat) {
+  const anchor = rows.findIndex(r => r.includes('C'));
+  if (anchor < 0) return rows;
+  const out = rows.slice();
+  const above = hat.rows.length - hat.drop;
+  for (let i = 0; i < hat.drop; i++) {
+    const hr = hat.rows[above + i], br = out[anchor + i] || '............';
+    out[anchor + i] = hr.split('').map((ch, x) => (ch === '.' ? br[x] : ch)).join('');
+  }
+  out.splice(anchor, 0, ...hat.rows.slice(0, above));
+  return out;
+}
+const frameRows = def => {
+  const g = def.grids;
+  const all = [g.stand, ...g.run, ...g.work];
+  return def.hat ? all.map(r => decorate(r, def.hat)) : all;
+};
 
 function el(tag, attrs, parent) {
   const e = document.createElementNS(SVGNS, tag);
@@ -195,7 +934,7 @@ function buildFrame(parent, rows, colors) {
       const c = colors[row[cx]];
       if (!c) continue;
       el('rect', {
-        x: (cx - 6) * PIXEL, y: (ry - 16) * PIXEL,
+        x: (cx - 6) * PIXEL, y: (ry - rows.length) * PIXEL,
         width: PIXEL + 0.06, height: PIXEL + 0.06, fill: c,
       }, fg);
     }
@@ -203,112 +942,865 @@ function buildFrame(parent, rows, colors) {
   return fg;
 }
 
-let svg = null;
 let stations = new Map();  // file path -> {x, y, dir, dot, label, color}
 let hubs = new Map();      // dir key ('' = root) -> {x, y}
 let agents = new Map();
-let agentLayer = null;
+let folderActivity = new Map();  // dir key -> {agentId, file, verbText, ts}
+let dragMoved = false;     // true while the current pointer gesture is a drag
+let agentLayer = null;     // radial view: agent bodies; both views: fallback layer
+let bubbleLayer = null;    // speech bubbles — always above everything
+let cityBldgLayer = null;  // city view: depth-sorted buildings + agent bodies
+let cityOrder = [];        // buildings far→near: {el, x1, y1} (near-corner grid coords)
 
-/* ---------- radial layout ----------
-   Each folder is a hub. Its files run outward along a spur in the folder's
-   angular sector; each subfolder gets its own wedge and its hub sits one RING
-   further out. The whole codebase becomes a transit network radiating from root. */
+/* ---------- radial tidy-tree layout ----------
+   A true radial dendrogram, so branches never overlap however deep or lopsided
+   the tree is:
+
+   • Every folder owns a real angular sector [a0,a1] around the ORIGIN and sits at
+     radius = depth × RING. Sibling sectors are disjoint by construction, so their
+     hubs (and whole subtrees) can never collide — unlike a cone tree, nothing
+     drifts across a neighbour's wedge.
+   • A folder's sector is split among its child folders weighted by how many
+     folders each contains (blended with an even share via BRANCH_EVEN), so a node
+     with several branches fans them out; bigger subtrees simply get more of the arc.
+   • Files aren't given angle — they'd crowd the inner rings. Instead each folder's
+     files run outward as a spur inside a thin reserved corridor of its own sector,
+     which stays empty of any other node, so a long file list never hits a branch. */
 function computeLayout(root) {
   const out = { hubs: [], rays: [], stations: [] };
   let colorIdx = 0;
-  const weight = n => (n.children || []).reduce(
-    (w, c) => w + (c.type === 'file' ? 1 : weight(c)), 0);
+  const leafCount = n => (n.children || []).reduce(
+    (w, c) => w + (c.type === 'file' ? 1 : leafCount(c)), 0);
+  const folderCount = n => 1 + (n.children || [])
+    .filter(c => c.type === 'dir' && leafCount(c) > 0)
+    .reduce((s, c) => s + folderCount(c), 0);
 
-  (function place(node, x, y, a0, a1) {
+  (function place(node, depth, a0, a1) {
     const key = node.path;
     const color = LINE_COLORS[colorIdx++ % LINE_COLORS.length];
+    const ang = (a0 + a1) / 2, r = depth * RING;
+    const x = r * Math.cos(ang), y = r * Math.sin(ang);
     out.hubs.push({ key, x, y, color, name: key === '' ? '/' : key.split('/').pop() });
 
     const files = (node.children || []).filter(c => c.type === 'file');
-    const subs = (node.children || []).filter(c => c.type === 'dir' && weight(c) > 0);
+    const subs = (node.children || []).filter(c => c.type === 'dir' && leafCount(c) > 0);
     const items = [];
-    if (files.length) items.push({ kind: 'files', w: files.length });
-    for (const s of subs) items.push({ kind: 'dir', node: s, w: Math.max(1, weight(s)) });
+    if (files.length) items.push({ kind: 'files', w: FILE_SLICE });
+    for (const s of subs) items.push({ kind: 'dir', node: s, w: folderCount(s) });
+    if (!items.length) return;
+
+    const full = a1 - a0, N = items.length;
     const totalW = items.reduce((s, i) => s + i.w, 0) || 1;
 
+    // sector per item: mostly weighted by folders-contained, with a touch of even
+    // split (BRANCH_EVEN) so sibling branches always fan clearly apart (Σ === full).
+    const spans = items.map(it =>
+      full * (BRANCH_EVEN / N + (1 - BRANCH_EVEN) * (it.w / totalW)));
+
     let a = a0;
-    for (const it of items) {
-      const span = (a1 - a0) * (it.w / totalW);
-      const mid = a + span / 2;
-      const dx = Math.cos(mid), dy = Math.sin(mid);
+    for (let i = 0; i < N; i++) {
+      const it = items[i], span = spans[i], mid = a + span / 2;
       if (it.kind === 'files') {
+        const dx = Math.cos(mid), dy = Math.sin(mid);
         const endD = FILE_R0 + (files.length - 1) * FILE_DS;
-        out.rays.push({ x1: x, y1: y, x2: x + (endD + 16) * dx, y2: y + (endD + 16) * dy, color });
+        out.rays.push({ x1: x, y1: y, x2: x + (endD + 14) * dx, y2: y + (endD + 14) * dy, color });
         files.forEach((f, j) => {
           const d = FILE_R0 + j * FILE_DS;
           out.stations.push({ path: f.path, name: f.name, x: x + d * dx, y: y + d * dy, dir: key, color });
         });
       } else {
-        const bx = x + RING * dx, by = y + RING * dy;
-        out.rays.push({ x1: x, y1: y, x2: bx, y2: by, color: 'connector' });
-        place(it.node, bx, by, a + SECTOR_PAD, a + span - SECTOR_PAD);
+        const pad = span * BRANCH_PAD, ca0 = a + pad, ca1 = a + span - pad;
+        const cang = (ca0 + ca1) / 2, cr = (depth + 1) * RING;
+        out.rays.push({ x1: x, y1: y, x2: cr * Math.cos(cang), y2: cr * Math.sin(cang), color: 'connector' });
+        place(it.node, depth + 1, ca0, ca1);
       }
       a += span;
     }
-  })(root, 0, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2);
+  })(root, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2);
   return out;
 }
 
-function buildMap(root) {
-  const L = computeLayout(root);
-  const xs = [], ys = [];
-  for (const h of L.hubs) { xs.push(h.x); ys.push(h.y); }
-  for (const r of L.rays) { xs.push(r.x1, r.x2); ys.push(r.y1, r.y2); }
-  for (const s of L.stations) { xs.push(s.x); ys.push(s.y); }
-  const minX = Math.min(...xs) - MARGIN, maxX = Math.max(...xs) + MARGIN;
-  const minY = Math.min(...ys) - MARGIN, maxY = Math.max(...ys) + MARGIN;
-  const ox = -minX, oy = -minY;
-  const width = Math.max(maxX - minX, mapwrap.clientWidth);
-  const height = Math.max(maxY - minY, mapwrap.clientHeight);
+/* ---------- city (isometric buildings) view ----------
+   Each folder is a building, each of its files a floor. Districts pack on a
+   square grid (deterministic shelf packing), roads are A*-routed through the
+   gutters, and agents walk the roads to a building's front door. Flat style:
+   thin ink outlines + flat fills, no shadows, no gradients. */
+const T = 24;             // iso tile size (world px per grid step)
+const FLOOR_H = 14;       // px per floor slab
+const MAX_FLOORS = 24;    // visual height cap; taller folders get banded floors
+const PAD = 1;            // sidewalk ring (grid cells) around each building
+const GUTTER = 3;         // road corridor (grid cells) between packed districts —
+                          // wide enough for a street plus green verges
 
-  const oldAgents = [...agents.values()];
+/* 2:1 dimetric projection; +gx runs down-right, +gy down-left, e = elevation px */
+function isoPt(gx, gy, e = 0) { return { x: (gx - gy) * T, y: (gx + gy) * T / 2 - e }; }
+
+const INK = '#1e3a5f';
+const CITY_FACE_R = '#eef3f8';   // right face — one flat step darker than the front
+const CITY_BAND = '#e8eef5';     // "elevator banding" stripe on height-capped towers
+const CITY_GROUND = '#f8fafc';   // sidewalk pad
+const ACCENTS = {
+  blue:   { main: '#4c7dd0', top: '#dce7f7' },
+  sky:    { main: '#7fb3e0', top: '#e4f0fa' },
+  teal:   { main: '#5fae9e', top: '#e0f0ec' },
+  amber:  { main: '#d9a441', top: '#f7edd8' },
+  coral:  { main: '#d97b6c', top: '#f8e5e1' },
+  violet: { main: '#9a7fc9', top: '#ece5f6' },
+  slate:  { main: '#8a97a8', top: '#e9edf2' },
+  stone:  { main: '#c2a06b', top: '#f2ead9' },
+  rose:   { main: '#cf8fb4', top: '#f7e8f1' },
+  green:  { main: '#8fbf8f', top: '#e6f2e6' },
+};
+const BUILDING_TYPES = [   // first match on the lowercased folder basename wins
+  { re: /^(src|app|apps|pages)$/, type: 'hq', accent: 'blue' },
+  { re: /^(components?|ui|widgets|views)$/, type: 'office', accent: 'sky' },
+  { re: /^(lib|libs|utils?|helpers|core|common|hooks|store|state)$/, type: 'workshop', accent: 'teal' },
+  { re: /^(public|assets|static|media|images?|fonts)$/, type: 'warehouse', accent: 'amber' },
+  { re: /^(api|server|backend|services?|functions|workers?)$/, type: 'factory', accent: 'coral' },
+  { re: /^(tests?|__tests__|spec|e2e|fixtures)$/, type: 'lab', accent: 'violet' },
+  { re: /^(docs?|documentation|examples?)$/, type: 'library', accent: 'stone' },
+  { re: /^(scripts?|bin|tools|tasks)$/, type: 'garage', accent: 'amber' },
+  { re: /^(styles?|css|scss|sass|themes?)$/, type: 'deco', accent: 'rose' },
+  { re: /^(config|configs?|settings|env)$/, type: 'utility', accent: 'slate' },
+];
+
+function buildingSpecFor(node) {
+  let base = node.path === ''
+    ? { type: 'townhall', accent: 'blue' }
+    : BUILDING_TYPES.find(t => t.re.test(node.name.toLowerCase())) || { type: 'block', accent: 'slate' };
+  const files = (node.children || []).filter(c => c.type === 'file');
+  // unmatched folders: big ones become round "gherkin" towers, small ones stay
+  // plain boxes — keeps the skyline varied without turning it into a cone farm
+  if (base.type === 'block' && files.length >= 8) base = { type: 'round', accent: 'green' };
+  const floors = Math.max(1, files.length);       // file-less folders still get a lobby
+  const visibleFloors = Math.min(floors, MAX_FLOORS);
+  let bw = Math.min(6, 3 + Math.floor(node.name.length / 10) + Math.floor(files.length / 20));
+  let bd = 3;
+  if (base.type === 'warehouse' || base.type === 'garage') { bw = Math.max(bw, 5); bd = 4; }
+  if (base.type === 'utility') { bw = 2; bd = 2; }
+  if (base.type === 'townhall') bw = Math.max(bw, 4);
+  if (base.type === 'lab') { bw = 3; bd = 3; }                            // round plan
+  if (base.type === 'round') { bw = Math.max(3, Math.min(4, bw)); bd = bw; } // round plan
+  return { type: base.type, accent: ACCENTS[base.accent], files, floors, visibleFloors, bw, bd };
+}
+
+function computeCityLayout(root) {
+  const out = { buildings: [], stations: [], hubs: [], roadPathsMap: new Map(), roadRuns: [], bounds: null };
+  const leafCount = n => (n.children || []).reduce(
+    (w, c) => w + (c.type === 'file' ? 1 : leafCount(c)), 0);
+
+  /* Phase A — recursive shelf packing in grid space. A folder's district is its
+     own building block (footprint + sidewalk ring) with child districts packed
+     below it in near-square shelves, gutters between for roads. */
+  function pack(node) {
+    const spec = buildingSpecFor(node);
+    const NBw = spec.bw + 2 * PAD, NBh = spec.bd + 2 * PAD;
+    const kids = (node.children || [])
+      .filter(c => c.type === 'dir' && leafCount(c) > 0)
+      .map(pack)
+      .sort((p, q) => (q.w * q.h - p.w * p.h) || (p.node.name < q.node.name ? -1 : 1));
+    const area = NBw * NBh + kids.reduce((s, k) => s + k.w * k.h, 0);
+    const W = Math.max(NBw, Math.ceil(Math.sqrt(area)));
+    let x = 0, y = NBh + (kids.length ? GUTTER : 0), rowH = 0, maxW = NBw;
+    const slots = [];
+    for (const k of kids) {
+      if (x > 0 && x + k.w > W) { y += rowH + GUTTER; x = 0; rowH = 0; }
+      slots.push({ k, x, y });
+      rowH = Math.max(rowH, k.h);
+      maxW = Math.max(maxW, x + k.w);
+      x += k.w + GUTTER;
+    }
+    return {
+      node, spec, slots, w: maxW, h: kids.length ? y + rowH : NBh,
+      place(gx, gy) {
+        out.buildings.push({
+          key: node.path, name: node.path === '' ? '/' : node.name,
+          spec, bgx: gx + PAD, bgy: gy + PAD,
+        });
+        for (const s of slots) s.k.place(gx + s.x, gy + s.y);
+      },
+    };
+  }
+  const packed = pack(root);
+  packed.place(0, 0);
+  const GW = packed.w, GH = packed.h;
+
+  // occupancy: building footprints only — sidewalks and gutters stay walkable
+  const occ = new Set();
+  for (const b of out.buildings)
+    for (let i = 0; i < b.spec.bw; i++)
+      for (let j = 0; j < b.spec.bd; j++) occ.add((b.bgx + i) + ',' + (b.bgy + j));
+
+  /* Phase B — doors: the sidewalk cell centered outside the front (gy-max) face */
+  const doorCell = new Map(), doorPt = new Map();
+  for (const b of out.buildings) {
+    const c = { gx: b.bgx + Math.floor(b.spec.bw / 2), gy: b.bgy + b.spec.bd };
+    doorCell.set(b.key, c);
+    const p = isoPt(c.gx + 0.5, c.gy + 0.5);
+    doorPt.set(b.key, p);
+    out.hubs.push({ key: b.key, x: p.x, y: p.y });
+  }
+
+  /* Phase C — roads: A* over free cells, turn penalty for clean L/Z shapes */
+  function astar(s, t) {
+    if (s.gx === t.gx && s.gy === t.gy) return [{ gx: s.gx, gy: s.gy }];
+    const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+    const best = new Map();
+    const heap = [];
+    const push = (n) => {
+      heap.push(n);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p].f <= heap[i].f) break;
+        [heap[p], heap[i]] = [heap[i], heap[p]]; i = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1, r = l + 1;
+          let m = i;
+          if (l < heap.length && heap[l].f < heap[m].f) m = l;
+          if (r < heap.length && heap[r].f < heap[m].f) m = r;
+          if (m === i) break;
+          [heap[i], heap[m]] = [heap[m], heap[i]]; i = m;
+        }
+      }
+      return top;
+    };
+    const hDist = (gx, gy) => Math.abs(gx - t.gx) + Math.abs(gy - t.gy);
+    push({ f: hDist(s.gx, s.gy), g: 0, gx: s.gx, gy: s.gy, dir: -1, prev: null });
+    let goal = null, guard = 0;
+    while (heap.length && guard++ < 200000) {
+      const n = pop();
+      if (n.gx === t.gx && n.gy === t.gy) { goal = n; break; }
+      const bk = n.gx + ',' + n.gy + ',' + n.dir;
+      if (best.has(bk) && best.get(bk) <= n.g) continue;
+      best.set(bk, n.g);
+      for (let d = 0; d < 4; d++) {
+        const gx = n.gx + DIRS[d][0], gy = n.gy + DIRS[d][1];
+        if (gx < 0 || gy < 0 || gx > GW || gy > GH) continue;
+        if (occ.has(gx + ',' + gy)) continue;
+        const g = n.g + 1 + (n.dir >= 0 && n.dir !== d ? 3 : 0);
+        const k2 = gx + ',' + gy + ',' + d;
+        if (best.has(k2) && best.get(k2) <= g) continue;
+        push({ f: g + hDist(gx, gy), g, gx, gy, dir: d, prev: n });
+      }
+    }
+    if (!goal) return null;
+    const cells = [];
+    for (let n = goal; n; n = n.prev) cells.unshift({ gx: n.gx, gy: n.gy });
+    return cells;
+  }
+
+  const roadCells = new Set();                 // every cell a route passes through
+  const hSegs = new Map(), vSegs = new Map();  // row/col -> Set of run-start cells
+  const addSeg = (a, c) => {
+    if (a.gy === c.gy) {
+      if (!hSegs.has(a.gy)) hSegs.set(a.gy, new Set());
+      hSegs.get(a.gy).add(Math.min(a.gx, c.gx));
+    } else {
+      if (!vSegs.has(a.gx)) vSegs.set(a.gx, new Set());
+      vSegs.get(a.gx).add(Math.min(a.gy, c.gy));
+    }
+  };
+  for (const b of out.buildings) {
+    if (b.key === '') continue;
+    const pKey = b.key.includes('/') ? b.key.slice(0, b.key.lastIndexOf('/')) : '';
+    const pc = doorCell.get(pKey), cc = doorCell.get(b.key);
+    if (!pc) continue;
+    const cells = pc && astar(pc, cc);
+    if (cells) {
+      for (const cell of cells) roadCells.add(cell.gx + ',' + cell.gy);
+      for (let i = 1; i < cells.length; i++) addSeg(cells[i - 1], cells[i]);
+      const corners = cells.filter((c, i) =>
+        i === 0 || i === cells.length - 1 ||
+        (cells[i].gx - cells[i - 1].gx) !== (cells[i + 1].gx - cells[i].gx) ||
+        (cells[i].gy - cells[i - 1].gy) !== (cells[i + 1].gy - cells[i].gy));
+      out.roadPathsMap.set(b.key, corners.map(c => isoPt(c.gx + 0.5, c.gy + 0.5)));
+    } else {
+      out.roadPathsMap.set(b.key, [doorPt.get(pKey), doorPt.get(b.key)]);
+    }
+  }
+  // merge shared unit segments into straight runs (grid coords, cell centers)
+  for (const [gy, set] of hSegs) {
+    const xs = [...set].sort((a, b) => a - b);
+    for (let i = 1, s = xs[0], p = xs[0]; i <= xs.length; i++) {
+      if (i < xs.length && xs[i] === p + 1) { p = xs[i]; continue; }
+      out.roadRuns.push({ ax: s + 0.5, ay: gy + 0.5, bx: p + 1.5, by: gy + 0.5 });
+      if (i < xs.length) { s = xs[i]; p = xs[i]; }
+    }
+  }
+  for (const [gx, set] of vSegs) {
+    const ys = [...set].sort((a, b) => a - b);
+    for (let i = 1, s = ys[0], p = ys[0]; i <= ys.length; i++) {
+      if (i < ys.length && ys[i] === p + 1) { p = ys[i]; continue; }
+      out.roadRuns.push({ ax: gx + 0.5, ay: s + 0.5, bx: gx + 0.5, by: p + 1.5 });
+      if (i < ys.length) { s = ys[i]; p = ys[i]; }
+    }
+  }
+
+  /* Phase C½ — scenery: fill leftover 2×2 pockets between districts with small
+     parks, ponds and plazas. Deterministic (hash of the cell), placed only on
+     cells no building, sidewalk or road uses, so it never blocks a route. */
+  const used = new Set([...occ, ...roadCells]);
+  for (const b of out.buildings)
+    for (let i = -PAD; i < b.spec.bw + PAD; i++)
+      for (let j = -PAD; j < b.spec.bd + PAD; j++) used.add((b.bgx + i) + ',' + (b.bgy + j));
+  const rnd01 = (gx, gy) => { const v = Math.sin(gx * 127.1 + gy * 311.7) * 43758.5453; return v - Math.floor(v); };
+  out.scenery = [];
+  for (let gy = 0; gy + 1 < GH && out.scenery.length < 60; gy++) {
+    for (let gx = 0; gx + 1 < GW && out.scenery.length < 60; gx++) {
+      if (used.has(gx + ',' + gy) || used.has((gx + 1) + ',' + gy) ||
+          used.has(gx + ',' + (gy + 1)) || used.has((gx + 1) + ',' + (gy + 1))) continue;
+      const r = rnd01(gx, gy);
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) used.add((gx + i) + ',' + (gy + j));
+      if (r < 0.35) continue;   // leave some pockets empty so it doesn't get busy
+      out.scenery.push({ gx, gy, kind: r < 0.67 ? 'park' : r < 0.87 ? 'pond' : 'plaza', seed: r });
+    }
+  }
+
+  /* Phase D — stations: every file waits at its building's door; the floor index
+     maps to a visible slab (folded when the tower is height-capped) */
+  for (const b of out.buildings) {
+    const p = doorPt.get(b.key);
+    b.spec.files.forEach((f, i) => {
+      out.stations.push({
+        path: f.path, name: f.name, dir: b.key, x: p.x, y: p.y,
+        color: b.spec.accent.main, floorIndex: i,
+        visIndex: Math.floor(i * b.spec.visibleFloors / b.spec.floors),
+      });
+    });
+  }
+
+  const xs = [], ys = [];
+  for (const b of out.buildings) {
+    const eT = b.spec.visibleFloors * FLOOR_H + 30;
+    for (const [cx, cy] of [[b.bgx - PAD, b.bgy - PAD], [b.bgx + b.spec.bw + PAD, b.bgy - PAD],
+                            [b.bgx + b.spec.bw + PAD, b.bgy + b.spec.bd + PAD], [b.bgx - PAD, b.bgy + b.spec.bd + PAD]]) {
+      const p = isoPt(cx, cy);
+      xs.push(p.x); ys.push(p.y, p.y - eT);
+    }
+  }
+  out.bounds = {
+    minX: Math.min(...xs) - MARGIN, maxX: Math.max(...xs) + MARGIN,
+    minY: Math.min(...ys) - MARGIN, maxY: Math.max(...ys) + MARGIN,
+  };
+  return out;
+}
+
+/* one flat iso building per folder: stacked floor slabs + accent roof + door,
+   with a distinct silhouette per folder type (stepped tower, cylinder, barrel
+   roof, sawtooth, pediment …). Returns refs for floor highlighting. */
+const ROUND_TYPES = new Set(['lab', 'round']);   // circular plan, drawn as cylinders
+
+function drawBuilding(parent, b) {
+  const { bw, bd, visibleFloors, floors, accent, type } = b.spec;
+  const x0 = b.bgx, y0 = b.bgy, x1 = b.bgx + bw, y1 = b.bgy + bd;
+  const g = el('g', { class: 'bldg' }, parent);
+  el('title', {}, g).textContent = b.key === '' ? '/' : b.key;
+  const pts = arr => arr.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ');
+  const quad = (a, c, d, e2, fill, cls) =>
+    el('polygon', { points: pts([a, c, d, e2]), fill, class: cls === undefined ? 'bldg-outline' : cls }, g);
+
+  quad(isoPt(x0 - PAD, y0 - PAD), isoPt(x1 + PAD, y0 - PAD), isoPt(x1 + PAD, y1 + PAD), isoPt(x0 - PAD, y1 + PAD), CITY_GROUND, '');
+
+  const banded = floors > visibleFloors;
+  const floorFaces = [];
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const eT = visibleFloors * FLOOR_H;
+  let roofEl = null;
+
+  if (ROUND_TYPES.has(type)) {
+    /* cylinder: each floor is a front half-ellipse band; 'block' tapers upward */
+    const R0 = Math.min(bw, bd) / 2;
+    const rAt = type === 'round'
+      ? k => R0 * (1 - 0.22 * (k / Math.max(1, visibleFloors)))
+      : () => R0;
+    for (let k = 0; k < visibleFloors; k++) {
+      const e0 = k * FLOOR_H, e1 = e0 + FLOOR_H;
+      const r0 = rAt(k), r1 = rAt(k + 1);
+      const c0 = isoPt(mx, my, e0), c1 = isoPt(mx, my, e1);
+      const rx0 = Math.SQRT2 * r0 * T, ry0 = rx0 / 2;
+      const rx1 = Math.SQRT2 * r1 * T, ry1 = rx1 / 2;
+      const baseL = banded && k % 4 === 3 ? CITY_BAND : '#ffffff';
+      const L = el('path', {
+        d: `M${(c1.x - rx1).toFixed(1)} ${c1.y.toFixed(1)}` +
+           ` A${rx1.toFixed(1)} ${ry1.toFixed(1)} 0 0 0 ${(c1.x + rx1).toFixed(1)} ${c1.y.toFixed(1)}` +
+           ` L${(c0.x + rx0).toFixed(1)} ${c0.y.toFixed(1)}` +
+           ` A${rx0.toFixed(1)} ${ry0.toFixed(1)} 0 0 1 ${(c0.x - rx0).toFixed(1)} ${c0.y.toFixed(1)} Z`,
+        fill: baseL, class: 'floor-face bldg-outline',
+      }, g);
+      floorFaces.push({ L, R: null, baseL, baseR: null });
+    }
+    const rT = rAt(visibleFloors), cT = isoPt(mx, my, eT);
+    const rxT = Math.SQRT2 * rT * T, ryT = rxT / 2;
+    roofEl = el('ellipse', { cx: cT.x.toFixed(1), cy: cT.y.toFixed(1), rx: rxT.toFixed(1), ry: ryT.toFixed(1),
+      fill: accent.top, class: 'bldg-outline' }, g);
+    if (type === 'lab') {   // observatory dome + a little dish
+      el('path', { d: `M${(cT.x - rxT * 0.72).toFixed(1)} ${cT.y.toFixed(1)}` +
+        ` A${(rxT * 0.72).toFixed(1)} ${(rxT * 0.55).toFixed(1)} 0 0 1 ${(cT.x + rxT * 0.72).toFixed(1)} ${cT.y.toFixed(1)} Z`,
+        fill: accent.main, class: 'bldg-outline' }, g);
+      el('line', { x1: cT.x + rxT * 0.55, y1: cT.y - 4, x2: cT.x + rxT * 0.85, y2: cT.y - 12, stroke: INK, 'stroke-width': 1 }, g);
+      el('circle', { cx: cT.x + rxT * 0.85, cy: cT.y - 13.5, r: 2.6, fill: '#ffffff', stroke: INK, 'stroke-width': 1 }, g);
+    } else {                // gherkin: rounded tip
+      el('path', { d: `M${(cT.x - rxT * 0.6).toFixed(1)} ${cT.y.toFixed(1)}` +
+        ` A${(rxT * 0.6).toFixed(1)} ${(rxT * 0.32).toFixed(1)} 0 0 1 ${(cT.x + rxT * 0.6).toFixed(1)} ${cT.y.toFixed(1)} Z`,
+        fill: accent.main, class: 'bldg-outline' }, g);
+    }
+  } else {
+    /* box, with an Empire-State step profile for hq towers */
+    const insetAt = type === 'hq'
+      ? k => (k >= visibleFloors * 0.85 ? 1 : k >= visibleFloors * 0.55 ? 0.5 : 0)
+      : () => 0;
+    for (let k = 0; k < visibleFloors; k++) {
+      const e0 = k * FLOOR_H, e1 = e0 + FLOOR_H;
+      const ins = insetAt(k);
+      const fx0 = x0 + ins, fx1 = x1 - ins, fy0 = y0 + ins, fy1 = y1 - ins;
+      if (k > 0 && ins > insetAt(k - 1)) {   // expose the lower tier's roof ledge
+        const pI = insetAt(k - 1);
+        quad(isoPt(x0 + pI, y0 + pI, e0), isoPt(x1 - pI, y0 + pI, e0),
+             isoPt(x1 - pI, y1 - pI, e0), isoPt(x0 + pI, y1 - pI, e0), accent.top);
+      }
+      const baseL = banded && k % 4 === 3 ? CITY_BAND : (type === 'office' ? '#f4f9ff' : '#ffffff');
+      const L = quad(isoPt(fx0, fy1, e0), isoPt(fx1, fy1, e0), isoPt(fx1, fy1, e1), isoPt(fx0, fy1, e1), baseL, 'floor-face bldg-outline');
+      const R = quad(isoPt(fx1, fy1, e0), isoPt(fx1, fy0, e0), isoPt(fx1, fy0, e1), isoPt(fx1, fy1, e1), CITY_FACE_R, 'floor-face bldg-outline');
+      floorFaces.push({ L, R, baseL, baseR: CITY_FACE_R });
+    }
+    const tI = insetAt(visibleFloors - 1);
+    roofEl = quad(isoPt(x0 + tI, y0 + tI, eT), isoPt(x1 - tI, y0 + tI, eT),
+         isoPt(x1 - tI, y1 - tI, eT), isoPt(x0 + tI, y1 - tI, eT), accent.top);
+  }
+
+  const dgx = x0 + Math.floor(bw / 2) + 0.5;
+  quad(isoPt(dgx - 0.32, y1, 0), isoPt(dgx + 0.32, y1, 0), isoPt(dgx + 0.32, y1, 10), isoPt(dgx - 0.32, y1, 10), accent.main);
+
+  drawDetail(g, b, quad, pts);
+
+  const lp = isoPt(dgx, y1 + PAD + 0.9);
+  const label = el('text', { class: 'bldg-label', x: lp.x, y: lp.y, 'text-anchor': 'middle' }, g);
+  label.textContent = b.name.length > 16 ? b.name.slice(0, 15) + '…' : b.name;
+
+  // interactive: hover tints the roof, click pins an info card
+  g.style.cursor = 'pointer';
+  if (roofEl) {
+    g.addEventListener('mouseenter', () => roofEl.setAttribute('fill', accent.main));
+    g.addEventListener('mouseleave', () => roofEl.setAttribute('fill', accent.top));
+  }
+  g.addEventListener('click', () => { if (!dragMoved) toggleBuildingCard(b); });
+
+  return { g, floorFaces, spec: b.spec, bgx: b.bgx, bgy: b.bgy };
+}
+
+/* ---------- pinned building info card ---------- */
+let cityCard = null;          // { key, g }
+let cityCalloutLayer = null;  // set by renderCity
+function closeBuildingCard() {
+  if (cityCard) { cityCard.g.remove(); cityCard = null; }
+}
+function agoFmt(ts) {
+  const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
+  return s < 60 ? s + 's ago' : s < 3600 ? Math.round(s / 60) + 'm ago' : Math.round(s / 3600) + 'h ago';
+}
+function toggleBuildingCard(b) {
+  const wasOpen = cityCard && cityCard.key === b.key;
+  closeBuildingCard();
+  if (wasOpen || !cityCalloutLayer) return;
+  const spec = b.spec;
+  const act = folderActivity.get(b.key);
+  const lines = [b.key === '' ? '/' : b.key];
+  lines.push(`${spec.type} · ${spec.files.length} file${spec.files.length === 1 ? '' : 's'} · ${spec.floors} floor${spec.floors === 1 ? '' : 's'}`);
+  if (act) {
+    const who = agents.get(act.agentId);
+    lines.push(`${who ? agentTitle(who) : act.agentId} ${act.verbText} ${act.file.split('/').pop()} · ${agoFmt(act.ts)}`);
+  } else {
+    lines.push('no recent activity');
+  }
+  const eT = spec.visibleFloors * FLOOR_H;
+  const a = isoPt(b.bgx + spec.bw, b.bgy + spec.bd, eT);
+  const g = el('g', {}, cityCalloutLayer);
+  const texts = lines.map((ln, i) => {
+    const t = el('text', { class: i === 0 ? 'card-title' : 'card-line', x: a.x + 18, y: a.y + 4 + i * 15 }, g);
+    t.textContent = ln.length > 46 ? ln.slice(0, 45) + '…' : ln;
+    return t;
+  });
+  const w = Math.max(...texts.map(t => t.getComputedTextLength())) + 20;
+  const bg = el('rect', { class: 'callout-bg', x: a.x + 9, y: a.y - 10, width: w, height: lines.length * 15 + 12, rx: 6 }, g);
+  el('path', { class: 'callout-bg', d: `M${a.x} ${a.y} l9 -5 v10 z` }, g);
+  g.insertBefore(bg, texts[0]);
+  cityCard = { key: b.key, g };
+}
+
+/* per-type flourish, a few flat polygons each — keeps the skyline varied */
+function drawDetail(g, b, quad, pts) {
+  const { bw, bd, visibleFloors, accent, type } = b.spec;
+  const x0 = b.bgx, y0 = b.bgy, x1 = x0 + bw, y1 = y0 + bd;
+  const eT = visibleFloors * FLOOR_H;
+  const mx = x0 + bw / 2, my = y0 + bd / 2;
+  const line = (a, c, w) => el('line', { x1: a.x, y1: a.y, x2: c.x, y2: c.y, stroke: INK, 'stroke-width': w || 1 }, g);
+  const strip = (fx, hw2, e0, e1, fill) =>
+    quad(isoPt(fx - hw2, y1, e0), isoPt(fx + hw2, y1, e0), isoPt(fx + hw2, y1, e1), isoPt(fx - hw2, y1, e1), fill, '');
+  const tri = (a, c, d, fill) =>
+    el('polygon', { points: pts([a, c, d]), fill, class: 'bldg-outline' }, g);
+  if (type === 'hq') {              // Empire-State spire + beacon on the top tier
+    const t = isoPt(mx, my, eT), t2 = isoPt(mx, my, eT + 22);
+    line(t, t2, 1.2);
+    el('circle', { cx: t2.x, cy: t2.y - 2, r: 2.4, fill: accent.main, stroke: INK, 'stroke-width': 1 }, g);
+  } else if (type === 'office') {   // glass slab: window ribbons + parapet rim
+    strip(x0 + bw * 0.25, 0.14, 0, eT, accent.top);
+    strip(x0 + bw * 0.75, 0.14, 0, eT, accent.top);
+    quad(isoPt(x0, y1, eT), isoPt(x1, y1, eT), isoPt(x1, y1, eT + 2.5), isoPt(x0, y1, eT + 2.5), accent.main, 'bldg-outline');
+  } else if (type === 'workshop') { // sawtooth roofline along the facade top
+    const n = Math.max(2, Math.min(4, Math.round(bw / 1.8))), seg = bw / n;
+    for (let s = 0; s < n; s++) {
+      const ax = x0 + s * seg, bx2 = x0 + (s + 1) * seg;
+      tri(isoPt(ax, y1, eT), isoPt(bx2, y1, eT), isoPt(ax, y1, eT + 6), accent.main);
+    }
+  } else if (type === 'warehouse') { // barrel roof: arched gable end + front slope
+    quad(isoPt(x0, y1, eT), isoPt(x1, y1, eT), isoPt(x1, my, eT + 9), isoPt(x0, my, eT + 9), accent.top);
+    const g0 = isoPt(x1, y0, eT), g1 = isoPt(x1, y1, eT), gm = isoPt(x1, my, eT);
+    el('path', { d: `M${g0.x.toFixed(1)} ${g0.y.toFixed(1)} Q${gm.x.toFixed(1)} ${(gm.y - 18).toFixed(1)} ${g1.x.toFixed(1)} ${g1.y.toFixed(1)} Z`,
+      fill: accent.main, class: 'bldg-outline' }, g);
+    strip(mx, bw * 0.3, 0, 11, accent.top);
+  } else if (type === 'factory') {  // tapered chimneys + drifting smoke rings
+    for (const vx of [x0 + bw * 0.28, x1 - bw * 0.28]) {
+      el('polygon', { points: pts([isoPt(vx - 0.42, my, eT), isoPt(vx + 0.42, my, eT),
+        isoPt(vx + 0.26, my, eT + 14), isoPt(vx - 0.26, my, eT + 14)]), fill: accent.main, class: 'bldg-outline' }, g);
+    }
+    const sp = isoPt(x1 - bw * 0.28, my, eT + 14);
+    for (let i = 0; i < 3; i++)
+      el('circle', { cx: (sp.x + i * 3).toFixed(1), cy: (sp.y - 5 - i * 7).toFixed(1), r: 1.8 + i * 0.9,
+        fill: 'none', stroke: '#b9c2cc', 'stroke-width': 1.1 }, g);
+  } else if (type === 'library') {  // museum: columns + triangular pediment
+    for (const fx of [x0 + bw * 0.16, x0 + bw * 0.39, x1 - bw * 0.39, x1 - bw * 0.16])
+      strip(fx, 0.12, 1, FLOOR_H - 1, accent.main);
+    tri(isoPt(x0, y1, eT), isoPt(x1, y1, eT), isoPt(mx, y1, eT + 8), accent.top);
+  } else if (type === 'garage') {   // two bay doors + apron
+    strip(x0 + bw * 0.3, bw * 0.16, 0, 10, accent.top);
+    strip(x1 - bw * 0.3, bw * 0.16, 0, 10, accent.top);
+    quad(isoPt(x1 - bw * 0.3 - 0.55, y1 + PAD), isoPt(x1 - bw * 0.3 + 0.55, y1 + PAD),
+         isoPt(x1 - bw * 0.3 + 0.55, y1), isoPt(x1 - bw * 0.3 - 0.55, y1), '#eef1f5', '');
+  } else if (type === 'deco') {     // art-deco: stripes + arched marquee crown
+    for (const fx of [x0 + bw * 0.25, mx, x1 - bw * 0.25]) strip(fx, 0.09, 0, eT, accent.main);
+    const p0 = isoPt(x0, y1, eT), p1 = isoPt(x1, y1, eT), pm = isoPt(mx, y1, eT);
+    el('path', { d: `M${p0.x.toFixed(1)} ${p0.y.toFixed(1)} Q${pm.x.toFixed(1)} ${(pm.y - 14).toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Z`,
+      fill: accent.main, class: 'bldg-outline' }, g);
+  } else if (type === 'utility') {  // meter box + roof vents
+    strip(x0 + bw * 0.3, 0.16, 5, 9, accent.main);
+    quad(isoPt(mx - 0.3, my, eT), isoPt(mx + 0.3, my, eT), isoPt(mx + 0.3, my, eT + 4), isoPt(mx - 0.3, my, eT + 4), accent.main, 'bldg-outline');
+  } else if (type === 'townhall') { // central dome + flag + clock
+    const c = isoPt(mx, my, eT);
+    el('path', { d: `M${(c.x - 13).toFixed(1)} ${c.y.toFixed(1)} A13 10 0 0 1 ${(c.x + 13).toFixed(1)} ${c.y.toFixed(1)} Z`,
+      fill: accent.top, stroke: INK, 'stroke-width': 1 }, g);
+    const t = isoPt(mx, my, eT + 9), t2 = isoPt(mx, my, eT + 22);
+    line(t, t2, 1.2);
+    el('path', { d: `M${t2.x.toFixed(1)} ${t2.y.toFixed(1)} l10 3 l-10 3 z`, fill: accent.main, stroke: INK, 'stroke-width': 1 }, g);
+    const cl = isoPt(mx, y1, eT - FLOOR_H / 2 - 2);
+    el('circle', { cx: cl.x, cy: cl.y, r: 3.4, fill: '#ffffff', stroke: INK, 'stroke-width': 1 }, g);
+  }
+}
+
+/* small flat-ink scenery pieces in the leftover pockets between districts */
+function drawScenery(layer, s) {
+  const cx = s.gx + 1, cy = s.gy + 1;   // center of the 2×2 pocket
+  const c = isoPt(cx, cy);
+  const g = el('g', {}, layer);
+  if (s.kind === 'pond') {
+    el('ellipse', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), rx: 1.6 * T, ry: 0.8 * T,
+      fill: '#dcebf7', stroke: '#a9c6de', 'stroke-width': 1 }, g);
+    el('path', { d: `M${(c.x - 14).toFixed(1)} ${(c.y - 3).toFixed(1)} q4 -3 8 0 t8 0`,
+      fill: 'none', stroke: '#a9c6de', 'stroke-width': 1 }, g);
+    el('path', { d: `M${(c.x - 4).toFixed(1)} ${(c.y + 5).toFixed(1)} q4 -3 8 0`,
+      fill: 'none', stroke: '#a9c6de', 'stroke-width': 1 }, g);
+  } else if (s.kind === 'plaza') {
+    const q = [isoPt(s.gx + 0.2, s.gy + 0.2), isoPt(s.gx + 1.8, s.gy + 0.2),
+               isoPt(s.gx + 1.8, s.gy + 1.8), isoPt(s.gx + 0.2, s.gy + 1.8)];
+    el('polygon', { points: q.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' '),
+      fill: '#f0eee9', stroke: '#d8d4cc', 'stroke-width': 1 }, g);
+    el('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 4.5, fill: '#dcebf7', stroke: '#a9c6de', 'stroke-width': 1 }, g);
+    el('circle', { cx: c.x.toFixed(1), cy: (c.y - 2).toFixed(1), r: 1.6, fill: '#ffffff', stroke: '#a9c6de', 'stroke-width': 1 }, g);
+  } else {   // park: grass patch + a few trees
+    el('ellipse', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), rx: 1.7 * T, ry: 0.85 * T,
+      fill: '#e9f3e4', stroke: '#cfe3ca', 'stroke-width': 1 }, g);
+    const n = 2 + Math.round(s.seed * 2);   // 2–4 trees
+    for (let i = 0; i < n; i++) {
+      const a = s.seed * 37 + i * 2.4;
+      const tp = isoPt(cx + Math.cos(a) * 0.55, cy + Math.sin(a) * 0.55);
+      el('line', { x1: tp.x.toFixed(1), y1: tp.y.toFixed(1), x2: tp.x.toFixed(1), y2: (tp.y - 7).toFixed(1),
+        stroke: '#8a6f52', 'stroke-width': 1.4 }, g);
+      el('circle', { cx: tp.x.toFixed(1), cy: (tp.y - 10).toFixed(1), r: 4.6,
+        fill: '#b5d4a7', stroke: '#7fa871', 'stroke-width': 1 }, g);
+    }
+  }
+}
+
+function renderCity(L) {
+  const groundLayer = el('g', {}, contentG);    // parks / ponds / plazas, under roads
+  const roadLayer = el('g', {}, contentG);
+  const bldgLayer = el('g', {}, contentG);
+  const calloutLayer = el('g', {}, contentG);   // above buildings, below bubbles
+
+  for (const s of L.scenery || []) drawScenery(groundLayer, s);
+
+  // road hierarchy: long runs are avenues (wide + dashed centerline), short
+  // door spurs are lanes (narrow, plain)
+  for (const r of L.roadRuns) {
+    const horiz = r.ay === r.by;
+    const len = horiz ? r.bx - r.ax : r.by - r.ay;
+    const avenue = len >= 4;
+    const HW = avenue ? 0.38 : 0.26;   // half-width in grid cells
+    const c = horiz
+      ? [isoPt(r.ax - HW, r.ay - HW), isoPt(r.bx + HW, r.ay - HW), isoPt(r.bx + HW, r.ay + HW), isoPt(r.ax - HW, r.ay + HW)]
+      : [isoPt(r.ax - HW, r.ay - HW), isoPt(r.ax + HW, r.ay - HW), isoPt(r.ax + HW, r.by + HW), isoPt(r.ax - HW, r.by + HW)];
+    el('polygon', { class: 'road-band', points: c.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ') }, roadLayer);
+    if (avenue) {
+      const a = isoPt(r.ax, r.ay), z = isoPt(r.bx, r.by);
+      el('path', { class: 'road-dash', d: `M${a.x.toFixed(1)} ${a.y.toFixed(1)} L${z.x.toFixed(1)} ${z.y.toFixed(1)}` }, roadLayer);
+    }
+  }
+
+  // far → near paint order matches iso occlusion
+  const recs = new Map();
+  const sorted = [...L.buildings].sort((a, b) =>
+    (a.bgx + a.spec.bw + a.bgy + a.spec.bd) - (b.bgx + b.spec.bw + b.bgy + b.spec.bd));
+  for (const b of sorted) recs.set(b.key, drawBuilding(bldgLayer, b));
+  cityBldgLayer = bldgLayer;
+  cityOrder = sorted.map(b => ({
+    el: recs.get(b.key).g, x1: b.bgx + b.spec.bw, y1: b.bgy + b.spec.bd,
+  }));
+
+  for (const h of L.hubs) hubs.set(h.key, { x: h.x, y: h.y });
+  for (const s of L.stations) stations.set(s.path, { ...s, building: recs.get(s.dir), calloutLayer });
+  roadPaths = L.roadPathsMap;
+  cityCalloutLayer = calloutLayer;
+  contentBounds = L.bounds;
+}
+
+const HIGHLIGHT_MS = 4000;
+function highlightCityStation(st) {
+  const b = st.building;
+  const fl = b && b.floorFaces[st.visIndex];
+  if (fl) {
+    fl.L.setAttribute('fill', b.spec.accent.top);
+    if (fl.R) fl.R.setAttribute('fill', b.spec.accent.main);
+    clearTimeout(st.floorTimer);
+    st.floorTimer = setTimeout(() => {
+      fl.L.setAttribute('fill', fl.baseL);
+      if (fl.R) fl.R.setAttribute('fill', fl.baseR);
+    }, HIGHLIGHT_MS);
+  }
+  showFloorCallout(st);
+}
+
+/* callout naming the active floor, pointing at its right edge */
+function showFloorCallout(st) {
+  const b = st.building;
+  if (!b) return;
+  if (st.calloutEl) st.calloutEl.remove();
+  const e = (st.visIndex + 0.5) * FLOOR_H;
+  const a = isoPt(b.bgx + b.spec.bw, b.bgy + b.spec.bd, e);
+  const g = el('g', {}, st.calloutLayer);
+  const t = el('text', { class: 'callout-text', x: a.x + 16, y: a.y + 3.5 }, g);
+  t.textContent = st.name.length > 22 ? st.name.slice(0, 21) + '…' : st.name;
+  const w = t.getComputedTextLength() + 14;
+  const bg = el('rect', { class: 'callout-bg', x: a.x + 9, y: a.y - 10, width: w, height: 20, rx: 4 }, g);
+  el('path', { class: 'callout-bg', d: `M${a.x} ${a.y} l9 -5 v10 z` }, g);
+  g.insertBefore(bg, t);
+  st.calloutEl = g;
+  clearTimeout(st.calloutTimer);
+  st.calloutTimer = setTimeout(() => { g.remove(); st.calloutEl = null; }, HIGHLIGHT_MS);
+}
+
+/* ---------- SVG shell: grid + panned/zoomed viewport (built once) ---------- */
+function initSvg() {
+  cW = mapwrap.clientWidth; cH = mapwrap.clientHeight;
+  svg = el('svg', { width: cW, height: cH });
+  const defs = el('defs', {}, svg);
+  gridPattern = el('pattern', { id: 'dotgrid', patternUnits: 'userSpaceOnUse', width: GRID, height: GRID }, defs);
+  el('circle', { cx: GRID / 2, cy: GRID / 2, r: 1.3, fill: '#e2e2e2' }, gridPattern);
+  gridRect = el('rect', { x: 0, y: 0, width: cW, height: cH, fill: 'url(#dotgrid)' }, svg);
+  viewportG = el('g', {}, svg);       // everything below pans + zooms together
+  contentG = el('g', {}, viewportG);  // tracks / stations / hubs (rebuilt on refresh)
+  agentLayer = el('g', {}, viewportG); // agents (persist across refreshes)
+  bubbleLayer = el('g', {}, viewportG); // speech bubbles stay readable above buildings
+  mapwrap.appendChild(svg);
+  attachControls();
+  applyViewport();
+}
+
+function applyViewport() {
+  const t = `translate(${vp.x} ${vp.y}) scale(${vp.scale})`;
+  viewportG.setAttribute('transform', t);
+  gridPattern.setAttribute('patternTransform', t);
+  document.getElementById('zoomval').textContent = Math.round(vp.scale * 100) + '%';
+  if (hoveredHub) hoveredHub.bubbleG.setAttribute(
+    'transform', `translate(${hoveredHub.x} ${hoveredHub.y}) scale(${1 / vp.scale})`);
+}
+
+/* keep the world point under (px,py) fixed while scaling — Flowstate's zoomAt */
+function zoomAt(factor, px, py) {
+  const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, vp.scale * factor));
+  const k = next / vp.scale;
+  vp.x = px - k * (px - vp.x);
+  vp.y = py - k * (py - vp.y);
+  vp.scale = next;
+  applyViewport();
+}
+
+/* exponential wheel→zoom factor (Flowstate intensities) */
+function wheelZoomFactor(e) {
+  let dx = e.deltaX, dy = e.deltaY;
+  if (e.deltaMode === 1) { dx *= 16; dy *= 16; }
+  else if (e.deltaMode === 2) { dx *= cH; dy *= cH; }
+  const zoomMod = e.ctrlKey || e.metaKey || e.altKey;
+  let delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+  const intensity = zoomMod ? 0.0125 : 0.0015;
+  if (zoomMod) delta = Math.sign(delta) * Math.min(10, Math.abs(delta));
+  return Math.exp(-delta * intensity);
+}
+
+function fitView() {
+  if (!contentBounds) return;
+  const b = contentBounds, pad = 90;
+  const w = (b.maxX - b.minX) || 1, h = (b.maxY - b.minY) || 1;
+  vp.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.min((cW - pad * 2) / w, (cH - pad * 2) / h)));
+  vp.x = cW / 2 - ((b.minX + b.maxX) / 2) * vp.scale;
+  vp.y = cH / 2 - ((b.minY + b.maxY) / 2) * vp.scale;
+  applyViewport();
+}
+
+function attachControls() {
+  mapwrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = mapwrap.getBoundingClientRect();
+    cancelFollow();
+    zoomAt(wheelZoomFactor(e), e.clientX - rect.left, e.clientY - rect.top);
+  }, { passive: false });
+
+  let dragging = false, lastX = 0, lastY = 0;
+  mapwrap.addEventListener('pointerdown', (e) => {
+    dragging = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY;
+    try { mapwrap.setPointerCapture(e.pointerId); } catch {}
+    mapwrap.classList.add('grabbing');
+  });
+  mapwrap.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (!dragMoved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    if (!dragMoved) { dragMoved = true; cancelFollow(); }   // a real drag = taking control
+    vp.x += dx; vp.y += dy; applyViewport();
+  });
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false; mapwrap.classList.remove('grabbing');
+    try { mapwrap.releasePointerCapture(e.pointerId); } catch {}
+    if (!dragMoved) {
+      cancelFollow();   // a plain click on the map = take control
+      // clicking empty ground dismisses a pinned building card
+      if (!(e.target && e.target.closest && e.target.closest('.bldg'))) closeBuildingCard();
+    }
+  };
+  mapwrap.addEventListener('pointerup', endDrag);
+  mapwrap.addEventListener('pointercancel', endDrag);
+
+  document.getElementById('zin').onclick = () => { cancelFollow(); zoomAt(1.25, cW / 2, cH / 2); };
+  document.getElementById('zout').onclick = () => { cancelFollow(); zoomAt(1 / 1.25, cW / 2, cH / 2); };
+  document.getElementById('zfit').onclick = () => { cancelFollow(); fitView(); };
+
+  window.addEventListener('resize', () => {
+    cW = mapwrap.clientWidth; cH = mapwrap.clientHeight;
+    svg.setAttribute('width', cW); svg.setAttribute('height', cH);
+    gridRect.setAttribute('width', cW); gridRect.setAttribute('height', cH);
+    applyViewport();
+  });
+}
+
+function buildMap(root) {
+  lastTreeData = root;
+  hoveredHub = null;
   stations = new Map();
   hubs = new Map();
-  mapwrap.replaceChildren();
-  svg = el('svg', { width, height, viewBox: `0 0 ${width} ${height}` });
-  mapwrap.appendChild(svg);
+  roadPaths = new Map();
+  cityBldgLayer = null;
+  cityOrder = [];
+  cityCard = null;          // its <g> lives in contentG and is being replaced
+  cityCalloutLayer = null;
+  contentG.replaceChildren();
+  const v = VIEWS[VIEW];
+  v.render(v.compute(root));
 
-  // tracks first (under everything)
-  for (const r of L.rays) {
-    el('line', { class: 'trackline', x1: r.x1 + ox, y1: r.y1 + oy, x2: r.x2 + ox, y2: r.y2 + oy }, svg);
-  }
-  // stations
-  for (const s of L.stations) {
-    const x = s.x + ox, y = s.y + oy;
-    const dot = el('circle', { class: 'station', cx: x, cy: y, r: 4 }, svg);
-    el('title', {}, dot).textContent = s.path;
-    const label = el('text', {
-      class: 'stlabel', x: x + 6, y: y + 13,
-      transform: `rotate(30 ${x + 6} ${y + 13})`,
-    }, svg);
-    label.textContent = s.name.length > 18 ? s.name.slice(0, 17) + '…' : s.name;
-    stations.set(s.path, { x, y, dir: s.dir, dot, label, color: s.color });
-  }
-  // hubs on top of tracks
-  for (const h of L.hubs) {
-    const x = h.x + ox, y = h.y + oy;
-    el('circle', { cx: x, cy: y, r: 9, fill: h.color }, svg);
-    const letter = el('text', { class: 'badge-letter', x, y: y + 3.5, 'text-anchor': 'middle' }, svg);
-    letter.textContent = h.name[0].toUpperCase();
-    const lbl = el('text', { class: 'dirlabel', x, y: y - 15, 'text-anchor': 'middle' }, svg);
-    lbl.textContent = h.name;
-    el('title', {}, lbl).textContent = h.key === '' ? '/' : h.key;
-    hubs.set(h.key, { x, y });
-  }
-
-  agentLayer = el('g', {}, svg);
+  // reposition existing agents onto the rebuilt map (bodies re-parented into the
+  // fresh depth-sorted layer in city view, back on top in radial view)
   const rootHub = hubs.get('');
-  for (const a of oldAgents) {
-    agentLayer.appendChild(a.g);
+  for (const a of agents.values()) {
+    a._cellKey = null;
+    (VIEW === 'city' && cityBldgLayer ? cityBldgLayer : agentLayer).appendChild(a.g);
     const st = a.lastFile && stations.get(a.lastFile);
     if (st) { a.x = st.x; a.y = st.y; }
     else if (rootHub) { a.x = rootHub.x; a.y = rootHub.y; }
     a.moveTo(a.x, a.y);
+  }
+}
+
+function renderRadial(L) {
+  const xs = [], ys = [];
+  for (const h of L.hubs) { xs.push(h.x); ys.push(h.y); }
+  for (const r of L.rays) { xs.push(r.x1, r.x2); ys.push(r.y1, r.y2); }
+  for (const s of L.stations) { xs.push(s.x); ys.push(s.y); }
+  contentBounds = {
+    minX: Math.min(...xs) - MARGIN, maxX: Math.max(...xs) + MARGIN,
+    minY: Math.min(...ys) - MARGIN, maxY: Math.max(...ys) + MARGIN,
+  };
+
+  // tracks first (under everything)
+  for (const r of L.rays) {
+    el('line', { class: 'trackline', x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 }, contentG);
+  }
+  // file stations
+  for (const s of L.stations) {
+    const dot = el('circle', { class: 'station', cx: s.x, cy: s.y, r: 4 }, contentG);
+    el('title', {}, dot).textContent = s.path;
+    const label = el('text', {
+      class: 'stlabel', x: s.x + 6, y: s.y + 13,
+      transform: `rotate(30 ${s.x + 6} ${s.y + 13})`,
+    }, contentG);
+    label.textContent = s.name.length > 18 ? s.name.slice(0, 17) + '…' : s.name;
+    stations.set(s.path, { x: s.x, y: s.y, dir: s.dir, dot, label, color: s.color });
+  }
+  // folder hubs (with hover-to-expand bubble)
+  for (const h of L.hubs) {
+    const name = h.name;
+    const g = el('g', { class: 'hub' }, contentG);
+    const dot = el('circle', { class: 'hub-dot', cx: h.x, cy: h.y, r: 9, fill: h.color }, g);
+    const letter = el('text', { class: 'badge-letter', x: h.x, y: h.y + 3.5, 'text-anchor': 'middle' }, g);
+    letter.textContent = name[0].toUpperCase();
+    el('title', {}, dot).textContent = h.key === '' ? '/' : h.key;
+
+    const bubbleG = el('g', { class: 'hub-bubble', visibility: 'hidden' }, g);
+    const bt = el('text', { class: 'hub-bubble-text', 'text-anchor': 'middle', y: 4 }, bubbleG);
+    bt.textContent = name;
+    const bw = Math.max(24, bt.getComputedTextLength() + 22);
+    const bg = el('rect', { class: 'hub-bubble-bg', x: -bw / 2, y: -13, width: bw, height: 26, rx: 13, fill: h.color }, bubbleG);
+    bubbleG.insertBefore(bg, bt);   // rect behind the text
+
+    const hub = { x: h.x, y: h.y, bubbleG, dot, letter };
+    g.addEventListener('mouseenter', () => {
+      hoveredHub = hub;
+      dot.style.opacity = '0'; letter.style.opacity = '0';
+      bubbleG.setAttribute('visibility', 'visible');
+      bubbleG.setAttribute('transform', `translate(${h.x} ${h.y}) scale(${1 / vp.scale})`);
+    });
+    g.addEventListener('mouseleave', () => {
+      if (hoveredHub === hub) hoveredHub = null;
+      dot.style.opacity = ''; letter.style.opacity = '';
+      bubbleG.setAttribute('visibility', 'hidden');
+    });
+    hubs.set(h.key, { x: h.x, y: h.y });
   }
 }
 
@@ -337,29 +1829,75 @@ function routeVia(a, targetDir, tx, ty) {
   while (i < A.length && i < B.length && A[i] === B[i]) i++;
   const seq = [...A.slice(i).reverse(), A[i - 1], ...B.slice(i)];
   const pts = [{ x: a.x, y: a.y }];
-  for (const k of seq) { const h = hubs.get(k); if (h) pts.push({ x: h.x, y: h.y }); }
+  for (let j = 0; j < seq.length; j++) {
+    const k = seq[j];
+    if (j > 0 && VIEW === 'city') {   // walk the road between consecutive doors
+      const prev = seq[j - 1];
+      const down = roadPaths.get(k);
+      const up = roadPaths.get(prev);
+      if (down && parentOf(k) === prev) { pts.push(...down); continue; }
+      if (up && parentOf(prev) === k) { pts.push(...[...up].reverse()); continue; }
+    }
+    const h = hubs.get(k);
+    if (h) pts.push({ x: h.x, y: h.y });
+  }
   pts.push({ x: tx, y: ty });
   return pts.filter((p, j) => j === 0 || Math.hypot(p.x - pts[j-1].x, p.y - pts[j-1].y) > 0.5);
 }
 
 /* ---------- agents ---------- */
+/* City view: keep the agent's body at the right depth among the buildings so it
+   hides behind them and re-emerges as it walks. A building occludes the agent
+   iff the agent's ground cell is north-west of the building's near corner
+   (gx < x1 && gy < y1); insert the body before the first such building in the
+   far→near paint order. Only re-inserts when the agent crosses a half-cell. */
+function depthSort(a) {
+  if (VIEW !== 'city' || !cityBldgLayer) return;
+  const gx = (a.x / T + 2 * a.y / T) / 2;   // invert isoPt (agents walk at e=0)
+  const gy = (2 * a.y / T - a.x / T) / 2;
+  const ck = Math.round(gx * 2) + ',' + Math.round(gy * 2);
+  if (ck === a._cellKey) return;
+  a._cellKey = ck;
+  let before = null;
+  for (const b of cityOrder) {
+    if (gx < b.x1 && gy < b.y1) { before = b.el; break; }
+  }
+  if (before) cityBldgLayer.insertBefore(a.g, before);
+  else cityBldgLayer.appendChild(a.g);
+}
+
+/* (Re)build an agent's frames from the currently selected character. */
+function rebuildSprite(a) {
+  const def = CHARACTERS[charKey];
+  const patch = a.id === 'fs-watcher' ? def.gray : def.variants[a.variantIdx % def.variants.length];
+  const colors = { ...def.colors, ...patch };
+  const grids = def.grids;
+  a.pose.replaceChildren();
+  a.frames = frameRows(def).map(rows => buildFrame(a.pose, rows, colors));
+  a.runCycle = grids.runCycle;
+  a.workBase = 1 + grids.run.length;
+  a.workCount = grids.work.length;
+  a.frame = -1;
+  a.setFrame(a.state === 'working' ? a.workBase : 0);
+  // lift the speech bubble above tall headgear
+  const added = def.hat ? def.hat.rows.length - def.hat.drop : 0;
+  const baseY = (a.isKid ? -44 : -60) - added * PIXEL * (a.isKid ? KID_SCALE : 1);
+  a.bubbleBg.setAttribute('y', baseY);
+  a.bubbleText.setAttribute('y', baseY + 15);
+}
+
 function makeAgent(id) {
   const isKid = id === 'fs-watcher' || mainId !== null;
   if (!isKid) mainId = id;
-  const cap = id === 'fs-watcher' ? '#808183' : OUTFITS[spriteIdx++ % OUTFITS.length];
-  const colors = { ...BASE_COLORS, C: cap };
   const scale = isKid ? KID_SCALE : 1;
 
   const g = el('g', { class: 'agent' }, agentLayer);
   const spriteG = el('g', { class: 'sprite-g', transform: `scale(${scale})` }, g);
   const flip = el('g', {}, spriteG);
   const pose = el('g', {}, flip);
-  const frames = [SPRITE_STAND, SPRITE_RUN1, SPRITE_RUN2, SPRITE_RUN3, SPRITE_SIT1, SPRITE_SIT2]
-    .map(rows => buildFrame(pose, rows, colors));
-  frames.forEach((f, i) => f.setAttribute('visibility', i === 0 ? 'visible' : 'hidden'));
 
   const bubbleY = isKid ? -44 : -60;
-  const bubble = el('g', { visibility: 'hidden' }, g);
+  const bubble = el('g', { class: 'agent-bubble', visibility: 'hidden' }, bubbleLayer);
   const bubbleBg = el('rect', { class: 'bubble-bg', y: bubbleY, height: 22, rx: 11 }, bubble);
   const bubbleText = el('text', { class: 'bubble-text', y: bubbleY + 15 }, bubble);
 
@@ -370,28 +1908,36 @@ function makeAgent(id) {
   const sy = isKid && main ? main.y : home.y;
 
   const a = {
-    id, g, bubble, bubbleBg, bubbleText, frames, flip, pose, isKid,
-    x: sx, y: sy, lastFile: null,
+    id, g, bubble, bubbleBg, bubbleText, flip, pose, isKid,
+    frames: [], runCycle: [0], workBase: 1, workCount: 1,
+    variantIdx: isKid ? 1 + spriteIdx++ : 0,
+    x: sx, y: sy, lastFile: null, job: null,
     state: 'idle', queue: [], path: [], seg: 0, segT: 0,
-    remaining: 0, vel: 0, animT: 0, workT: 0, frame: 0,
+    remaining: 0, vel: 0, animT: 0, workT: 0, frame: -1,
     dwellUntil: 0, lastActive: performance.now(), returning: false,
     gait: isKid ? 1.35 : 1,   // kids scurry
-    moveTo(x, y) { this.x = x; this.y = y; g.setAttribute('transform', `translate(${x} ${y})`); },
+    moveTo(x, y) {
+      this.x = x; this.y = y;
+      const t = `translate(${x} ${y})`;
+      g.setAttribute('transform', t);
+      bubble.setAttribute('transform', t);
+      depthSort(this);
+    },
     setFrame(i) {
       if (i === this.frame) return;
       this.frame = i;
-      frames.forEach((f, j) => f.setAttribute('visibility', j === i ? 'visible' : 'hidden'));
+      this.frames.forEach((f, j) => f.setAttribute('visibility', j === i ? 'visible' : 'hidden'));
     },
     face(dir) { flip.setAttribute('transform', dir < 0 ? 'scale(-1 1)' : 'scale(1 1)'); },
     setPose(lean, bob) {
       pose.setAttribute('transform', `translate(0 ${bob.toFixed(2)}) rotate(${lean.toFixed(2)} 0 -17)`);
     },
-    say(verbText, verbClass, file) {
+    say(verbText, verbClass, text) {
       bubbleText.replaceChildren();
       const v = el('tspan', { class: 'bubble-verb', fill: VERB_COLOR[verbClass] }, bubbleText);
       v.textContent = verbText + ' ';
       const f = el('tspan', {}, bubbleText);
-      f.textContent = file.split('/').pop();
+      f.textContent = text;
       const w = bubbleText.getComputedTextLength() + 20;
       bubbleBg.setAttribute('x', -w / 2); bubbleBg.setAttribute('width', w);
       bubbleText.setAttribute('x', -w / 2 + 10);
@@ -400,8 +1946,10 @@ function makeAgent(id) {
       this.sayTimer = setTimeout(() => bubble.setAttribute('visibility', 'hidden'), 3000);
     },
   };
+  rebuildSprite(a);
   a.moveTo(sx, sy);
   agents.set(id, a);
+  updateRoster();
   return a;
 }
 
@@ -429,7 +1977,6 @@ function startNext(a) {
   a.job = job;
   a.returning = false;
   beginPath(a, routeVia(a, st.dir, st.x, st.y));
-  ensureVisible(st.x, st.y);
 }
 
 /* Sub-agent finished — run home to the main agent and disappear into them. */
@@ -445,8 +1992,11 @@ function startReturn(a) {
 
 function despawn(a) {
   a.g.style.opacity = '0';
-  setTimeout(() => a.g.remove(), 350);
+  a.bubble.style.opacity = '0';
+  setTimeout(() => { a.g.remove(); a.bubble.remove(); }, 350);
   agents.delete(a.id);
+  if (followId === a.id) cancelFollow();
+  updateRoster();
 }
 
 function arrive(a) {
@@ -459,17 +2009,19 @@ function arrive(a) {
   a.lastActive = performance.now();
   a.vel = 0;
   a.workT = 0;
-  a.setFrame(SIT_FRAMES[0]);   // sit down, bring out the wrench
+  a.setFrame(a.workBase);   // settle in, bring out the tool
   a.setPose(0, 0);
-  a.say(job.verbText, job.verbClass, job.file);
+  a.say(job.verbText, job.verbClass, job.file.split('/').pop());
 
-  if (st) {
-    st.dot.setAttribute('fill', st.color);
-    st.dot.setAttribute('r', 5);
-    st.label.classList.add('active');
-    clearTimeout(st.labelTimer);
-    st.labelTimer = setTimeout(() => st.label.classList.remove('active'), 4000);
-  }
+  if (st) VIEWS[VIEW].highlight(st);
+}
+
+function highlightRadialStation(st) {
+  st.dot.setAttribute('fill', st.color);
+  st.dot.setAttribute('r', 5);
+  st.label.classList.add('active');
+  clearTimeout(st.labelTimer);
+  st.labelTimer = setTimeout(() => st.label.classList.remove('active'), 4000);
 }
 
 /* ---------- animation loop ---------- */
@@ -505,7 +2057,7 @@ function tick(ts) {
         if (dir) a.face(dir);
         const rate = (a.vel / SPEED) * a.gait;
         a.animT += dt * rate;
-        a.setFrame(RUN_CYCLE[Math.floor(a.animT * RUN_FPS) % RUN_CYCLE.length]);
+        a.setFrame(a.runCycle[Math.floor(a.animT * RUN_FPS) % a.runCycle.length]);
         const lean = 8 * Math.min(1, a.vel / SPEED);
         const bob = -Math.abs(Math.sin(a.animT * RUN_FPS * Math.PI / 2)) * 2.2;
         a.setPose(lean, bob);
@@ -513,7 +2065,7 @@ function tick(ts) {
       }
     } else if (a.state === 'working') {
       a.workT += dt;
-      a.setFrame(SIT_FRAMES[Math.floor(a.workT * WORK_FPS) % SIT_FRAMES.length]);
+      a.setFrame(a.workBase + Math.floor(a.workT * WORK_FPS) % a.workCount);
       if (performance.now() > a.dwellUntil) {
         a.state = 'idle';
         a.setFrame(0);
@@ -524,29 +2076,156 @@ function tick(ts) {
       else if (a.isKid && performance.now() - a.lastActive > KID_LINGER) startReturn(a);
     }
   }
+  followTick();
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 
-function ensureVisible(x, y) {
-  const pad = 80;
-  const { scrollLeft, scrollTop, clientWidth, clientHeight } = mapwrap;
-  let sx = scrollLeft, sy = scrollTop;
-  if (x < scrollLeft + pad || x > scrollLeft + clientWidth - pad) sx = x - clientWidth / 2;
-  if (y < scrollTop + pad || y > scrollTop + clientHeight - pad) sy = y - clientHeight / 2;
-  if (sx !== scrollLeft || sy !== scrollTop) mapwrap.scrollTo({ left: sx, top: sy, behavior: 'smooth' });
+/* ---------- follow a selected agent until the user takes control ---------- */
+function followAgent(id) {
+  if (!agents.has(id)) return;
+  followId = id;
+  followScaleTarget = Math.max(vp.scale, FOCUS_SCALE);
+  updateRoster();
+}
+function cancelFollow() {
+  if (followId !== null) { followId = null; updateRoster(); }
+}
+function followTick() {
+  if (followId == null) return;
+  const a = agents.get(followId);
+  if (!a) { cancelFollow(); return; }
+  vp.scale += (followScaleTarget - vp.scale) * 0.12;
+  const tx = cW / 2 - a.x * vp.scale, ty = cH / 2 - a.y * vp.scale;
+  vp.x += (tx - vp.x) * 0.18;
+  vp.y += (ty - vp.y) * 0.18;
+  applyViewport();
 }
 
+/* ---------- agent roster (top-right) ---------- */
+function agentRole(a) {
+  if (a.id === 'fs-watcher') return 'filesystem';
+  if (a.role === 'main' || a.id === mainId) return 'main agent';
+  return a.role || 'sub-agent';
+}
+function agentTitle(a) {
+  if (a.id === 'fs-watcher') return 'filesystem';
+  if (a.label) return trunc(a.label, 34);
+  return agentRole(a);
+}
+function agentStatus(a) {
+  const fresh = a.transient && performance.now() - a.transientTs < 6000;
+  if (a.state === 'moving') {
+    const f = (a.job && a.job.file) || a.lastFile;
+    return { cls: 'moving', txt: f ? '→ ' + f.split('/').pop() : 'moving' };
+  }
+  if (a.state === 'working') {
+    const j = a.job;
+    const txt = j ? j.verbText + ' ' + j.file.split('/').pop()
+      : a.lastFile ? 'working on ' + a.lastFile.split('/').pop() : 'working';
+    return { cls: 'working', txt };
+  }
+  if (fresh) return { cls: 'working', txt: a.transient };
+  return { cls: 'idle', txt: 'idle' };
+}
+function fmtTokens(n) {
+  if (!n) return '';
+  return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+}
+function miniSprite(def, patch) {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', '-14 -42 28 46');
+  s.setAttribute('width', '24'); s.setAttribute('height', '38');
+  const stand = def.hat ? decorate(def.grids.stand, def.hat) : def.grids.stand;
+  buildFrame(s, stand, { ...def.colors, ...(patch || {}) });
+  return s;
+}
+function agentMiniSprite(a) {
+  const def = CHARACTERS[charKey];
+  const patch = a.id === 'fs-watcher' ? def.gray : def.variants[a.variantIdx % def.variants.length];
+  return miniSprite(def, patch);
+}
+const rosterRows = new Map();
+function rosterRank(a) { return a.id === 'fs-watcher' ? 2 : a.id === mainId ? 0 : 1; }
+function buildRosterRow(a) {
+  const row = document.createElement('div');
+  row.className = 'rrow';
+  const av = document.createElement('div'); av.className = 'rav'; av.appendChild(agentMiniSprite(a));
+  const meta = document.createElement('div'); meta.className = 'rmeta';
+  const name = document.createElement('div'); name.className = 'rname';
+  const nameTxt = document.createElement('span'); nameTxt.className = 'rlabel';
+  const rid = document.createElement('span'); rid.className = 'rid';
+  name.appendChild(nameTxt); name.appendChild(rid);
+  const status = document.createElement('div'); status.className = 'rstatus';
+  const dot = document.createElement('span'); dot.className = 'rdot';
+  const stxt = document.createElement('span');
+  status.appendChild(dot); status.appendChild(stxt);
+  meta.appendChild(name); meta.appendChild(status);
+  const tok = document.createElement('span'); tok.className = 'rtok';
+  row.appendChild(av); row.appendChild(meta); row.appendChild(tok);
+  row.onclick = () => followAgent(a.id);
+  return { el: row, dot, stxt, nameTxt, rid, tok };
+}
+function updateRoster() {
+  const list = document.getElementById('rlist');
+  const empty = list.querySelector('.empty');
+  if (empty) empty.style.display = agents.size ? 'none' : '';
+  for (const [id, row] of rosterRows) {
+    if (!agents.has(id)) { row.el.remove(); rosterRows.delete(id); }
+  }
+  const live = [...agents.values()].sort((a, b) => rosterRank(a) - rosterRank(b));
+  for (const a of live) {
+    let row = rosterRows.get(a.id);
+    if (!row) { row = buildRosterRow(a); rosterRows.set(a.id, row); }
+    list.appendChild(row.el);   // keeps rows in ranked order
+    const st = agentStatus(a);
+    row.dot.className = 'rdot ' + st.cls;
+    row.stxt.textContent = st.txt;
+    row.nameTxt.textContent = agentTitle(a);
+    row.nameTxt.title = a.label || '';
+    row.rid.textContent = a.id === 'fs-watcher' ? '' : a.id;
+    const tk = a.tokens;
+    row.tok.textContent = tk ? fmtTokens(tk.in + tk.out) : '';
+    row.tok.title = tk
+      ? `tokens — in ${tk.in.toLocaleString()} · out ${tk.out.toLocaleString()}\ncache read ${tk.cacheRead.toLocaleString()} · cache write ${tk.cacheWrite.toLocaleString()}`
+      : '';
+    row.el.classList.toggle('followed', followId === a.id);
+  }
+}
+setInterval(updateRoster, 250);
+
 /* ---------- event stream ---------- */
+function applyMeta(a, ev) {
+  if (ev.label) a.label = ev.label;
+  if (ev.role) a.role = ev.role;
+  if (ev.tokens) a.tokens = ev.tokens;
+}
+
 async function handleActivity(ev) {
   const [verbText, verbClass] = VERBS[ev.tool] || ['touching', 'edit'];
   if (ev.external) return;
+
+  // status-only activity (Bash, Grep, Task …): narrate in place, no travel
+  if (!ev.file) {
+    const a = getAgent(ev.agent);
+    a.lastActive = performance.now();
+    applyMeta(a, ev);
+    const txt = ev.detail ? trunc(ev.detail, 38) : '…';
+    a.transient = verbText + ' ' + txt;
+    a.transientTs = performance.now();
+    a.say(verbText, verbClass, txt);
+    updateRoster();
+    return;
+  }
 
   if (!stations.has(ev.file)) await refreshMap();
   if (!stations.has(ev.file)) return;
 
   const a = getAgent(ev.agent);
   a.lastActive = performance.now();
+  applyMeta(a, ev);
+  const st = stations.get(ev.file);
+  if (st) folderActivity.set(st.dir, { agentId: a.id, file: ev.file, verbText, ts: Date.now() });
   const last = a.queue[a.queue.length - 1];
   if (last && last.file === ev.file) { last.verbText = verbText; last.verbClass = verbClass; return; }
   a.queue.push({ file: ev.file, verbText, verbClass });
@@ -561,17 +2240,47 @@ function connect() {
     const ev = JSON.parse(m.data);
     if (ev.type === 'hello') { document.getElementById('watchdir').textContent = ev.watchDir; return; }
     if (ev.type === 'rewatch') { location.reload(); return; }
-    if (ev.type !== 'activity' || !ev.file) return;
+    if (ev.type === 'stats') {   // live token/label refresh for a known agent
+      const a = agents.get(ev.agent);
+      if (a) { applyMeta(a, ev); updateRoster(); }
+      return;
+    }
+    if (ev.type !== 'activity') return;
     handleActivity(ev);
   };
 }
 
+/* ---------- character picker ---------- */
+function applyCharacter(key) {
+  charKey = key;
+  localStorage.setItem('agentview-char', key);
+  pickBtn.replaceChildren(miniSprite(CHARACTERS[key]));
+  document.querySelectorAll('.pickOpt').forEach(b => b.classList.toggle('selected', b.dataset.key === key));
+  for (const a of agents.values()) rebuildSprite(a);
+  for (const [id, row] of rosterRows) { row.el.remove(); rosterRows.delete(id); }
+  updateRoster();   // rebuild rows so roster avatars match the new character
+}
+const pickBtn = document.getElementById('pickBtn');
+const pickMenu = document.getElementById('pickMenu');
+for (const [key, def] of Object.entries(CHARACTERS)) {
+  const b = document.createElement('button');
+  b.className = 'pickOpt' + (key === charKey ? ' selected' : '');
+  b.dataset.key = key;
+  b.appendChild(miniSprite(def));
+  const nm = document.createElement('span');
+  nm.className = 'nm';
+  nm.textContent = def.name;
+  b.appendChild(nm);
+  b.onclick = () => { applyCharacter(key); pickMenu.classList.remove('open'); };
+  pickMenu.appendChild(b);
+}
+pickBtn.replaceChildren(miniSprite(CHARACTERS[charKey]));
+pickBtn.onclick = () => pickMenu.classList.toggle('open');
+
+initSvg();
+initViewSwitch();
 refreshMap().then(() => {
-  const root = hubs.get('');
-  if (root) mapwrap.scrollTo({
-    left: root.x - mapwrap.clientWidth / 2,
-    top: root.y - mapwrap.clientHeight / 2,
-  });
+  fitView();
   connect();
 });
 </script>
